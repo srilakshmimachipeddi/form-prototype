@@ -153,10 +153,31 @@ const updateForm = async (req, res) => {
       });
     }
 
-    if (form.status !== "draft") {
-      return res.status(400).json({
+    // Any form can be edited, including published ones. Removing a question
+    // that already has answers needs confirmation; the old answers are kept
+    // in the stored responses either way.
+    const keptIds = new Set(fieldIds);
+    const removedWithAnswers = [];
+
+    for (const field of form.fields) {
+      if (keptIds.has(field.fieldId)) continue;
+
+      const answered = await FormResponse.countDocuments({
+        formId: form.formId,
+        [`responses.${field.fieldId}`]: { $exists: true }
+      });
+
+      if (answered > 0) {
+        removedWithAnswers.push({ label: field.label, answers: answered });
+      }
+    }
+
+    if (removedWithAnswers.length > 0 && req.body.confirmRemove !== true) {
+      return res.status(409).json({
         success: false,
-        message: "Only draft forms can be edited"
+        needsConfirmation: true,
+        removedWithAnswers,
+        message: "Some removed questions already have answers"
       });
     }
 

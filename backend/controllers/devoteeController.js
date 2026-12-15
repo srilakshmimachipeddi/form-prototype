@@ -41,7 +41,8 @@ const lookupDevotee = async (req, res) => {
   }
 };
 
-// Public form: find a devotee by phone, returning only ID and name so that
+// Public form: find a devotee by phone. Returns only what the profile card
+// shows (ID, name, city, district), never the address or masterData, so
 // typing someone's number reveals as little as possible.
 const lookupDevoteePublic = async (req, res) => {
   try {
@@ -57,7 +58,7 @@ const lookupDevoteePublic = async (req, res) => {
     const devotee = await Devotee.findOne({
       normalizedPhone: phone,
       isActive: true
-    }).select("devoteeId name -_id");
+    }).select("devoteeId name city district -_id");
 
     if (!devotee) {
       return res.status(404).json({
@@ -70,7 +71,12 @@ const lookupDevoteePublic = async (req, res) => {
     return res.status(200).json({
       success: true,
       exists: true,
-      data: { devoteeId: devotee.devoteeId, name: devotee.name }
+      data: {
+        devoteeId: devotee.devoteeId,
+        name: devotee.name,
+        city: devotee.city || "",
+        district: devotee.district || ""
+      }
     });
   } catch (error) {
     return res.status(500).json({

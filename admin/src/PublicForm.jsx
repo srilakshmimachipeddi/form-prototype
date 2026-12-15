@@ -139,13 +139,19 @@ export default function PublicForm({ formId }) {
         name: registration.name.trim(),
         phone: digitsOnly(phone)
       });
-      await continueAs(result.data.data);
+      await continueAs({
+        ...result.data.data,
+        city: registration.city.trim(),
+        district: registration.district.trim()
+      });
     } catch (err) {
       // Someone registered this number a moment ago: carry on as them.
       if (err.response?.status === 409 && err.response.data.devoteeId) {
         await continueAs({
           devoteeId: err.response.data.devoteeId,
-          name: registration.name.trim()
+          name: registration.name.trim(),
+          city: registration.city.trim(),
+          district: registration.district.trim()
         });
       } else {
         setError(
@@ -405,18 +411,11 @@ export default function PublicForm({ formId }) {
 
             {step === "fill" && (
               <form onSubmit={submit} noValidate>
-                <div className="mb-4 flex items-center justify-between rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm">
-                  <span className="text-blue-900">
-                    Filling as <strong>{devotee.name}</strong>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={startOver}
-                    className="font-medium text-[#2457a7] underline"
-                  >
-                    Not you?
-                  </button>
-                </div>
+                <ProfileCard
+                  devotee={devotee}
+                  phone={digitsOnly(phone)}
+                  onNotYou={startOver}
+                />
 
                 {form.fields.map((field, index) => (
                   <Card key={field.fieldId}>
@@ -587,6 +586,48 @@ function Question({ field, number, value, error, onChange, onToggle }) {
       </div>
       <ErrorText message={error} />
     </>
+  );
+}
+
+// The devotee's saved details, shown read-only above the questions.
+function ProfileCard({ devotee, phone, onNotYou }) {
+  const details = [
+    ["Phone", phone],
+    ["City", devotee.city],
+    ["District", devotee.district]
+  ].filter(([, value]) => value);
+
+  return (
+    <section className="mb-4 rounded-xl border border-blue-100 bg-blue-50 p-4 sm:p-5">
+      <div className="flex items-start gap-3">
+        <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#2457a7] text-lg font-bold text-white">
+          {(devotee.name || "?").trim().charAt(0).toUpperCase()}
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">
+            Your details
+          </p>
+          <p className="mt-0.5 truncate text-lg font-semibold text-slate-900">
+            {devotee.name}
+          </p>
+          <dl className="mt-2 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-3">
+            {details.map(([label, value]) => (
+              <div key={label} className="min-w-0">
+                <dt className="text-xs text-slate-500">{label}</dt>
+                <dd className="truncate text-slate-800">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        <button
+          type="button"
+          onClick={onNotYou}
+          className="shrink-0 text-sm font-medium text-[#2457a7] underline"
+        >
+          Not you?
+        </button>
+      </div>
+    </section>
   );
 }
 

@@ -24,6 +24,7 @@ function App() {
   const [description, setDescription] = useState("");
   const [fields, setFields] = useState([]);
   const [editingFormId, setEditingFormId] = useState(null);
+  const [editingStatus, setEditingStatus] = useState("draft");
   const [showPreview, setShowPreview] = useState(false);
 
   const [searchPhone, setSearchPhone] = useState("");
@@ -77,7 +78,27 @@ const createForm = async (event) => {
 
   try {
     if (editingFormId) {
-      await axios.put(`${API}/forms/${editingFormId}`, formData);
+      try {
+        await axios.put(`${API}/forms/${editingFormId}`, formData);
+      } catch (error) {
+        const data = error.response?.data;
+        if (!data?.needsConfirmation) throw error;
+
+        // Removing questions that already have answers: ask first.
+        const list = data.removedWithAnswers
+          .map(item => `• ${item.label} (${item.answers} answers)`)
+          .join("\n");
+        const ok = window.confirm(
+          "These removed questions already have answers:\n\n" + list +
+          "\n\nRemove them from the form anyway? Existing answers are kept " +
+          "in past submissions."
+        );
+        if (!ok) return;
+        await axios.put(`${API}/forms/${editingFormId}`, {
+          ...formData,
+          confirmRemove: true
+        });
+      }
       notify("Form updated successfully!");
     } else {
       await axios.post(`${API}/forms`, formData);
@@ -155,11 +176,7 @@ const createForm = async (event) => {
   };
 
   const editForm = (form) => {
-    if (form.status !== "draft") {
-      notify("Only draft forms can be edited.");
-      return;
-    }
-
+    setEditingStatus(form.status);
     setEditingFormId(form.formId);
     setTitle(form.title);
     setDescription(form.description || "");
@@ -407,6 +424,11 @@ const createForm = async (event) => {
                   <p className="subheading">
                     Add your questions and customise the form.
                   </p>
+                  {editingFormId && editingStatus === "published" && (
+                    <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                      This form is live. Saved changes appear on its link right away.
+                    </p>
+                  )}
                 </div>
 
                 <div className="builder-top-actions">
@@ -732,13 +754,14 @@ function FormTable({ forms, onPublish, onResponses, onEdit, onCopyLink }) {
                       <Send size={14} /> Publish
                     </button>
                   )}
-                  {form.status === "draft" && (
-                    <button
-                      className="small-action view-action"
-                      onClick={() => onEdit(form)}>
-                      <FileText size={14} /> Edit
-                    </button>
-                  )}
+                  <button
+                    className="small-action view-action"
+                    title={form.status === "published"
+                      ? "Changes appear on the live form right away"
+                      : "Edit this form"}
+                    onClick={() => onEdit(form)}>
+                    <FileText size={14} /> Edit
+                  </button>
                   {form.status === "published" && (
                     <button className="small-action publish-action"
                       title="Copy the link devotees use to fill this form"
