@@ -4,9 +4,7 @@ import axios from "axios";
 import {
   Upload,
   FileSpreadsheet,
-  CheckCircle2,
-  AlertTriangle,
-  RefreshCw
+  CheckCircle2
 } from "lucide-react";
 import { API } from "./api";
 
@@ -50,7 +48,7 @@ export default function MasterDataImport() {
       );
 
       setPreview(response.data);
-      setMapping(response.data.mapping || response.data.suggestedMapping);
+      setMapping(response.data.mapping);
     } catch (error) {
       setMessage(
         error.response?.data?.message || "Unable to preview CSV."
@@ -103,6 +101,8 @@ export default function MasterDataImport() {
       setLoading(false);
     }
   };
+
+  const isMapped = Boolean(mapping.name && mapping.phone);
 
   const mappingFields = [
     { key: "name", label: "Name", required: true },
@@ -179,37 +179,12 @@ export default function MasterDataImport() {
         <>
           <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
             <h2 className="font-semibold text-slate-900">
-              Import Summary
-            </h2>
-
-            <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-              {[
-                ["Total", preview.summary.total],
-                ["Ready", preview.summary.ready],
-                ["Invalid", preview.summary.invalid],
-                [
-                  "Duplicates",
-                  preview.summary.duplicateInFile +
-                    preview.summary.alreadyInDatabase
-                ]
-              ].map(([label, value]) => (
-                <div key={label} className="rounded-lg bg-slate-50 p-4">
-                  <p className="text-sm text-slate-500">{label}</p>
-                  <p className="mt-1 text-2xl font-bold text-slate-900">
-                    {value}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-            <h2 className="font-semibold text-slate-900">
               Map CSV Columns
             </h2>
             <p className="mt-1 text-sm text-slate-500">
-              Select which uploaded columns represent each profile field.
-              Other columns will be saved in masterData.
+              The file has {preview.summary.total} rows and{" "}
+              {preview.columns.length} columns. Choose which column holds
+              each profile field. Other columns will be saved in masterData.
             </p>
 
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
@@ -235,6 +210,39 @@ export default function MasterDataImport() {
                     ))}
                   </select>
                 </label>
+              ))}
+            </div>
+          </div>
+
+          {!isMapped ? (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+              Choose the <strong>Name</strong> and <strong>Phone</strong>{" "}
+              columns above to check the records.
+            </div>
+          ) : (
+          <>
+          <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+            <h2 className="font-semibold text-slate-900">
+              Import Summary
+            </h2>
+
+            <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+              {[
+                ["Total", preview.summary.total],
+                ["Ready", preview.summary.ready],
+                ["Invalid", preview.summary.invalid],
+                [
+                  "Duplicates",
+                  preview.summary.duplicateInFile +
+                    preview.summary.alreadyInDatabase
+                ]
+              ].map(([label, value]) => (
+                <div key={label} className="rounded-lg bg-slate-50 p-4">
+                  <p className="text-sm text-slate-500">{label}</p>
+                  <p className="mt-1 text-2xl font-bold text-slate-900">
+                    {value}
+                  </p>
+                </div>
               ))}
             </div>
           </div>
@@ -295,6 +303,8 @@ export default function MasterDataImport() {
               ? "Please wait..."
               : `Import ${preview.summary.ready} Eligible Records`}
           </button>
+          </>
+          )}
         </>
       )}
 

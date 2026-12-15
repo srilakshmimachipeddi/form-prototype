@@ -13,79 +13,15 @@ const readCsv = (buffer) => {
   });
 };
 
-const normalizeHeader = (value) =>
-  String(value || "").trim().toLowerCase().replace(/[\s_\-.:?()]+/g, "");
+// Profile fields the admin maps CSV columns to. There is no automatic
+// detection: the admin chooses every column in the dashboard.
+const PROFILE_FIELDS = ["name", "phone", "city", "district", "address"];
 
-// Column names we recognise, in English and Telugu. "exact" must match the
-// whole header (ignoring spaces/punctuation); "contains" may appear anywhere,
-// and the shortest matching header wins (so "మీ పేరు" beats a long question
-// that happens to contain "పేరు").
-const FIELD_RULES = {
-  name: {
-    exact: ["name", "fullname", "devoteename", "మీపేరు", "పేరు", "పూర్తిపేరు"],
-    contains: ["name", "పేరు"]
-  },
-  phone: {
-    exact: [
-      "phone", "mobile", "mobilenumber", "phonenumber", "mobileno", "phoneno",
-      "contact", "contactnumber", "whatsapp", "whatsappnumber",
-      "మొబైల్నెంబరు", "మొబైల్నంబర్", "మొబైల్నంబరు", "ఫోన్నెంబరు", "ఫోన్నంబర్"
-    ],
-    contains: ["mobile", "phone", "whatsapp", "మొబైల్", "ఫోన్"]
-  },
-  city: {
-    exact: ["city", "town", "village", "place", "location", "ఊరు", "గ్రామం", "పట్టణం"],
-    contains: ["city", "village", "ఊరు", "గ్రామం"]
-  },
-  district: {
-    exact: ["district", "జిల్లా"],
-    contains: ["district", "జిల్లా"]
-  },
-  address: {
-    exact: ["address", "చిరునామా"],
-    contains: ["address", "చిరునామా"]
-  }
-};
-
-const detectColumn = (columns, field, taken) => {
-  const rules = FIELD_RULES[field];
-  const free = columns.filter(column => !taken.has(column));
-
-  const exact = free.find(column =>
-    rules.exact.includes(normalizeHeader(column))
-  );
-  if (exact) return exact;
-
-  const partial = free
-    .filter(column => {
-      const header = normalizeHeader(column);
-      return rules.contains.some(word => header.includes(word));
-    })
-    .sort((a, b) => a.length - b.length);
-
-  return partial[0] || "";
-};
-
-const suggestMapping = (columns) => {
-  const taken = new Set();
-  const mapping = {};
-
-  // Phone first: its keywords are the most specific.
-  for (const field of ["phone", "name", "district", "city", "address"]) {
-    mapping[field] = detectColumn(columns, field, taken);
-    if (mapping[field]) taken.add(mapping[field]);
-  }
-
-  return mapping;
-};
-
-// Use the admin's chosen mapping when given; ignore columns that don't exist.
+// Keep only chosen columns that really exist in the file.
 const resolveMapping = (columns, requested) => {
-  if (!requested) return suggestMapping(columns);
-
   const mapping = {};
-  for (const field of Object.keys(FIELD_RULES)) {
-    const column = requested[field];
+  for (const field of PROFILE_FIELDS) {
+    const column = requested?.[field];
     mapping[field] = column && columns.includes(column) ? column : "";
   }
   return mapping;
@@ -183,7 +119,6 @@ const previewImport = async (req, res) => {
     }
 
     const columns = Object.keys(rows[0]);
-    const suggestedMapping = suggestMapping(columns);
     const mapping = resolveMapping(columns, parseMapping(req.body?.mapping));
     const analyzed = await analyzeRows(rows, mapping);
 
@@ -191,7 +126,6 @@ const previewImport = async (req, res) => {
       success: true,
       summary: summarize(analyzed),
       columns,
-      suggestedMapping,
       mapping,
       previewRows: analyzed.slice(0, 10).map(r => ({
         row: r.row,
@@ -221,7 +155,7 @@ const commitImport = async (req, res) => {
 
     const rows = readCsv(req.file.buffer);
     const columns = Object.keys(rows[0] || {});
-    const mapping = resolveMapping(columns, parseMapping(req.body?.mapping) || {});
+    const mapping = resolveMapping(columns, parseMapping(req.body?.mapping));
 
     if (!mapping.name || !mapping.phone) {
       return res.status(400).json({
