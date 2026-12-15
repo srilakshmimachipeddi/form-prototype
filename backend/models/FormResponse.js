@@ -27,4 +27,8 @@ const formResponseSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// One response per devotee per form. The database enforces this, so it
+// also holds when two submissions arrive at the same moment.
+formResponseSchema.index({ formId: 1, devoteeId: 1 }, { unique: true });
+
 module.exports = mongoose.model("FormResponse", formResponseSchema);

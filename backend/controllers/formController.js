@@ -234,6 +234,19 @@ const submitFormResponse = async (req, res) => {
       });
     }
 
+    const existingResponse = await FormResponse.findOne({ formId, devoteeId })
+      .select("responseId createdAt");
+
+    if (existingResponse) {
+      return res.status(409).json({
+        success: false,
+        alreadySubmitted: true,
+        message: "You have already submitted this form",
+        responseId: existingResponse.responseId,
+        submittedAt: existingResponse.createdAt
+      });
+    }
+
     const allowedIds = new Set(form.fields.map(field => field.fieldId));
 
     for (const field of form.fields) {
@@ -293,6 +306,16 @@ const submitFormResponse = async (req, res) => {
     });
 
   } catch (error) {
+    // Duplicate key: a second submission slipped past the check above
+    // at the same moment as the first one.
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        alreadySubmitted: true,
+        message: "You have already submitted this form"
+      });
+    }
+
     return res.status(500).json({
       success: false,
       message: "Unable to submit form response",
