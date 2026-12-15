@@ -24,7 +24,9 @@ export default function MasterDataImport() {
   const [message, setMessage] = useState("");
   const [importResult, setImportResult] = useState(null);
 
-  const uploadPreview = async () => {
+  // Without a mapping the server suggests one; with a mapping it re-checks
+  // every row using the admin's chosen columns.
+  const uploadPreview = async (chosenMapping) => {
     if (!file) {
       setMessage("Please select a CSV file first.");
       return;
@@ -32,12 +34,15 @@ export default function MasterDataImport() {
 
     setLoading(true);
     setMessage("");
-    setPreview(null);
     setImportResult(null);
+    if (!chosenMapping) setPreview(null);
 
     try {
       const formData = new FormData();
       formData.append("file", file);
+      if (chosenMapping) {
+        formData.append("mapping", JSON.stringify(chosenMapping));
+      }
 
       const response = await axios.post(
         `${API}/import/preview`,
@@ -45,7 +50,7 @@ export default function MasterDataImport() {
       );
 
       setPreview(response.data);
-      setMapping(response.data.suggestedMapping);
+      setMapping(response.data.mapping || response.data.suggestedMapping);
     } catch (error) {
       setMessage(
         error.response?.data?.message || "Unable to preview CSV."
@@ -56,10 +61,9 @@ export default function MasterDataImport() {
   };
 
   const updateMapping = (field, value) => {
-    setMapping(previous => ({
-      ...previous,
-      [field]: value
-    }));
+    const next = { ...mapping, [field]: value };
+    setMapping(next);
+    uploadPreview(next);
   };
 
   const commitImport = async () => {
@@ -156,7 +160,7 @@ export default function MasterDataImport() {
 
         <button
           type="button"
-          onClick={uploadPreview}
+          onClick={() => uploadPreview()}
           disabled={!file || loading}
           className="mt-4 inline-flex items-center gap-2 rounded-lg bg-blue-700 px-5 py-3 font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
         >
@@ -287,7 +291,9 @@ export default function MasterDataImport() {
             className="inline-flex items-center gap-2 rounded-lg bg-green-700 px-5 py-3 font-semibold text-white hover:bg-green-800 disabled:opacity-50"
           >
             <CheckCircle2 size={18} />
-            {loading ? "Importing..." : "Import Eligible Records"}
+            {loading
+              ? "Please wait..."
+              : `Import ${preview.summary.ready} Eligible Records`}
           </button>
         </>
       )}

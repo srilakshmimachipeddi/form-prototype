@@ -14,7 +14,155 @@ const readCsv = (buffer) => {
 };
 
 const normalizeHeader = (value) =>
-  String(value || "").trim().toLowerCase().replace(/[\s_-]+/g, "");
+  String(value || "").trim().toLowerCase().replace(/[\s_\-.:?()]+/g, "");
+
+// Column names we recognise, in English and Telugu. "exact" must match the
+// whole header (ignoring spaces/punctuation); "contains" may appear anywhere,
+// and the shortest matching header wins (so "మీ పేరు" beats a long question
+// that happens to contain "పేరు").
+const FIELD_RULES = {
+  name: {
+    exact: ["name", "fullname", "devoteename", "మీపేరు", "పేరు", "పూర్తిపేరు"],
+    contains: ["name", "పేరు"]
+  },
+  phone: {
+    exact: [
+      "phone", "mobile", "mobilenumber", "phonenumber", "mobileno", "phoneno",
+      "contact", "contactnumber", "whatsapp", "whatsappnumber",
+      "మొబైల్నెంబరు", "మొబైల్నంబర్", "మొబైల్నంబరు", "ఫోన్నెంబరు", "ఫోన్నంబర్"
+    ],
+    contains: ["mobile", "phone", "whatsapp", "మొబైల్", "ఫోన్"]
+  },
+  city: {
+    exact: ["city", "town", "village", "place", "location", "ఊరు", "గ్రామం", "పట్టణం"],
+    contains: ["city", "village", "ఊరు", "గ్రామం"]
+  },
+  district: {
+    exact: ["district", "జిల్లా"],
+    contains: ["district", "జిల్లా"]
+  },
+  address: {
+    exact: ["address", "చిరునామా"],
+    contains: ["address", "చిరునామా"]
+  }
+};
+
+const detectColumn = (columns, field, taken) => {
+  const rules = FIELD_RULES[field];
+  const free = columns.filter(column => !taken.has(column));
+
+  const exact = free.find(column =>
+    rules.exact.includes(normalizeHeader(column))
+  );
+  if (exact) return exact;
+
+  const partial = free
+    .filter(column => {
+      const header = normalizeHeader(column);
+      return rules.contains.some(word => header.includes(word));
+    })
+    .sort((a, b) => a.length - b.length);
+
+  return partial[0] || "";
+};
+
+const suggestMapping = (columns) => {
+  const taken = new Set();
+  const mapping = {};
+
+  // Phone first: its keywords are the most specific.
+  for (const field of ["phone", "name", "district", "city", "address"]) {
+    mapping[field] = detectColumn(columns, field, taken);
+    if (mapping[field]) taken.add(mapping[field]);
+  }
+
+  return mapping;
+};
+
+// Use the admin's chosen mapping when given; ignore columns that don't exist.
+const resolveMapping = (columns, requested) => {
+  if (!requested) return suggestMapping(columns);
+
+  const mapping = {};
+  for (const field of Object.keys(FIELD_RULES)) {
+    const column = requested[field];
+    mapping[field] = column && columns.includes(column) ? column : "";
+  }
+  return mapping;
+};
+
+const parseMapping = (raw) => {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw);
+    return value && typeof value === "object" ? value : null;
+  } catch {
+    return null;
+  }
+};
+
+// MongoDB field names may not contain "." or start with "$". Keep the
+// header readable: collapse line breaks/spaces and use a look-alike dot.
+const storageKey = (header) =>
+  String(header)
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\./g, "․")
+    .replace(/^\$/, "＄") || "column";
+
+// Work out what would happen to every row, without writing anything.
+const analyzeRows = async (rows, mapping) => {
+  const phones = rows
+    .map(row => normalizePhone(mapping.phone ? row[mapping.phone] : ""))
+    .filter(phone => phone.length >= 10 && phone.length <= 15);
+
+  const existingPhones = new Set(
+    await Devotee.distinct("normalizedPhone", {
+      normalizedPhone: { $in: phones }
+    })
+  );
+
+  const seen = new Set();
+
+  return rows.map((row, index) => {
+    const name = String(mapping.name ? row[mapping.name] || "" : "").trim();
+    const originalPhone = String(mapping.phone ? row[mapping.phone] || "" : "").trim();
+    const phone = normalizePhone(originalPhone);
+
+    let status = "ready";
+    let reason = "";
+
+    if (!mapping.name || !mapping.phone) {
+      status = "invalid";
+      reason = "Choose the Name and Phone columns";
+    } else if (!name) {
+      status = "invalid";
+      reason = "Name is empty";
+    } else if (phone.length < 10 || phone.length > 15) {
+      status = "invalid";
+      reason = phone ? "Phone number is not valid" : "Phone number is empty";
+    } else if (seen.has(phone)) {
+      status = "duplicate";
+      reason = "Phone repeated in uploaded CSV";
+    } else if (existingPhones.has(phone)) {
+      seen.add(phone);
+      status = "existing";
+      reason = "Phone already exists in the database";
+    } else {
+      seen.add(phone);
+    }
+
+    return { row: index + 2, name, originalPhone, phone, status, reason, data: row };
+  });
+};
+
+const summarize = (analyzed) => ({
+  total: analyzed.length,
+  ready: analyzed.filter(r => r.status === "ready").length,
+  invalid: analyzed.filter(r => r.status === "invalid").length,
+  duplicateInFile: analyzed.filter(r => r.status === "duplicate").length,
+  alreadyInDatabase: analyzed.filter(r => r.status === "existing").length
+});
 
 const previewImport = async (req, res) => {
   try {
@@ -35,82 +183,23 @@ const previewImport = async (req, res) => {
     }
 
     const columns = Object.keys(rows[0]);
-    const phoneColumn = columns.find(column =>
-      ["phone", "mobile", "mobilenumber", "phonenumber"]
-        .includes(normalizeHeader(column))
-    );
-
-    const nameColumn = columns.find(column =>
-      ["name", "fullname", "devoteename"]
-        .includes(normalizeHeader(column))
-    );
-
-    const seen = new Set();
-    let duplicateInFile = 0;
-    let alreadyInDatabase = 0;
-    let invalid = 0;
-
-    const previewRows = [];
-
-    for (const [index, row] of rows.entries()) {
-      const phone = normalizePhone(phoneColumn ? row[phoneColumn] : "");
-      const name = String(nameColumn ? row[nameColumn] : "").trim();
-
-      let status = "ready";
-      let reason = "";
-
-      if (!nameColumn || !phoneColumn || !name ||
-          phone.length < 10 || phone.length > 15) {
-        status = "invalid";
-        reason = "Missing name or valid phone column/value";
-        invalid++;
-      } else if (seen.has(phone)) {
-        status = "duplicate";
-        reason = "Phone repeated in uploaded CSV";
-        duplicateInFile++;
-      } else {
-        seen.add(phone);
-
-        const existing = await Devotee.exists({
-          normalizedPhone: phone
-        });
-
-        if (existing) {
-          status = "existing";
-          reason = "Phone already exists in prototype database";
-          alreadyInDatabase++;
-        }
-      }
-
-      if (index < 10) {
-        previewRows.push({
-          row: index + 2,
-          name,
-          phone,
-          status,
-          reason
-        });
-      }
-    }
+    const suggestedMapping = suggestMapping(columns);
+    const mapping = resolveMapping(columns, parseMapping(req.body?.mapping));
+    const analyzed = await analyzeRows(rows, mapping);
 
     return res.json({
       success: true,
-      summary: {
-        total: rows.length,
-        ready: rows.length - invalid - duplicateInFile - alreadyInDatabase,
-        invalid,
-        duplicateInFile,
-        alreadyInDatabase
-      },
+      summary: summarize(analyzed),
       columns,
-      suggestedMapping: {
-        name: nameColumn || "",
-        phone: phoneColumn || "",
-        city: columns.find(c => normalizeHeader(c) === "city") || "",
-        district: columns.find(c => normalizeHeader(c) === "district") || "",
-        address: columns.find(c => normalizeHeader(c) === "address") || ""
-      },
-      previewRows
+      suggestedMapping,
+      mapping,
+      previewRows: analyzed.slice(0, 10).map(r => ({
+        row: r.row,
+        name: r.name,
+        phone: r.phone,
+        status: r.status,
+        reason: r.reason
+      }))
     });
   } catch (error) {
     return res.status(400).json({
@@ -131,21 +220,19 @@ const commitImport = async (req, res) => {
     }
 
     const rows = readCsv(req.file.buffer);
-    const mapping = JSON.parse(req.body.mapping || "{}");
+    const columns = Object.keys(rows[0] || {});
+    const mapping = resolveMapping(columns, parseMapping(req.body?.mapping) || {});
 
-    const { name, phone, city, district, address } = mapping;
-
-    const headers = Object.keys(rows[0] || []);
-
-    if (!name || !phone || !headers.includes(name) ||
-        !headers.includes(phone)) {
+    if (!mapping.name || !mapping.phone) {
       return res.status(400).json({
         success: false,
         message: "Select valid Name and Phone columns."
       });
     }
 
-    const seen = new Set();
+    const profileColumns = new Set(Object.values(mapping).filter(Boolean));
+    const analyzed = await analyzeRows(rows, mapping);
+
     const result = {
       total: rows.length,
       imported: 0,
@@ -153,54 +240,40 @@ const commitImport = async (req, res) => {
       errors: []
     };
 
-    for (const [index, row] of rows.entries()) {
+    for (const item of analyzed) {
+      if (item.status !== "ready") {
+        result.skipped++;
+        result.errors.push({ row: item.row, reason: item.reason });
+        continue;
+      }
+
       try {
-        const devoteeName = String(row[name] || "").trim();
-        const originalPhone = String(row[phone] || "").trim();
-        const normalizedPhone = normalizePhone(originalPhone);
-
-        if (!devoteeName || normalizedPhone.length < 10 ||
-            normalizedPhone.length > 15) {
-          throw new Error("Missing name or invalid phone");
-        }
-
-        if (seen.has(normalizedPhone)) {
-          throw new Error("Duplicate phone in uploaded CSV");
-        }
-
-        seen.add(normalizedPhone);
-
-        const existing = await Devotee.exists({ normalizedPhone });
-
-        if (existing) {
-          throw new Error("Phone already exists in prototype database");
-        }
-
+        // Keep every other non-empty column as extra profile data.
         const masterData = {};
-
-        for (const header of headers) {
-          if (![name, phone, city, district, address].includes(header)) {
-            masterData[header] = row[header] ?? "";
+        for (const column of columns) {
+          const value = item.data[column];
+          if (!profileColumns.has(column) && value !== undefined && value !== "") {
+            masterData[storageKey(column)] = value;
           }
         }
 
+        const pick = (field) =>
+          mapping[field] ? String(item.data[mapping[field]] || "").trim() : "";
+
         await Devotee.create({
-          name: devoteeName,
-          phone: originalPhone,
-          normalizedPhone,
-          city: city ? row[city] || "" : "",
-          district: district ? row[district] || "" : "",
-          address: address ? row[address] || "" : "",
+          name: item.name,
+          phone: item.originalPhone,
+          normalizedPhone: item.phone,
+          city: pick("city"),
+          district: pick("district"),
+          address: pick("address"),
           masterData
         });
 
         result.imported++;
       } catch (error) {
         result.skipped++;
-        result.errors.push({
-          row: index + 2,
-          reason: error.message
-        });
+        result.errors.push({ row: item.row, reason: error.message });
       }
     }
 
