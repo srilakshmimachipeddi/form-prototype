@@ -226,16 +226,13 @@ export default function MasterDataImport() {
               Import Summary
             </h2>
 
-            <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+            <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-5">
               {[
-                ["Total", preview.summary.total],
-                ["Ready", preview.summary.ready],
-                ["Invalid", preview.summary.invalid],
-                [
-                  "Duplicates",
-                  preview.summary.duplicateInFile +
-                    preview.summary.alreadyInDatabase
-                ]
+                ["Total rows", preview.summary.total],
+                ["Ready to import", preview.summary.ready],
+                ["Already in database", preview.summary.alreadyInDatabase],
+                ["Repeated in file", preview.summary.duplicateInFile],
+                ["Invalid", preview.summary.invalid]
               ].map(([label, value]) => (
                 <div key={label} className="rounded-lg bg-slate-50 p-4">
                   <p className="text-sm text-slate-500">{label}</p>
