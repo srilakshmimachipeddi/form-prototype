@@ -46,6 +46,19 @@ npm run dev
 ```
 Open the address Vite prints. The dashboard expects the backend at `http://localhost:5000`.
 
+## Sharing a form with devotees
+
+1. Create a form in the dashboard and click **Publish**.
+2. Click **Copy link** next to the form. The link looks like `http://localhost:5173/form/FORM-...`.
+3. A devotee who opens the link enters their phone number:
+   - **Registered devotee:** goes straight to the form.
+   - **New devotee:** registers (name required; city, district and address optional), then fills in the form.
+   - **Already responded:** sees "You've already responded". Each devotee can respond to a form once.
+4. Closing the form stops the link from accepting responses.
+
+Links only work for other people once the app is hosted online. On `localhost` they open only on your own computer.
+If the backend is hosted somewhere else, set `VITE_API_URL` (for example in `admin/.env`) to its `/api` address.
+
 ## Optional: load sample data
 
 ```

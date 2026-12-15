@@ -8,6 +8,8 @@ const {
   getAllForms,
   updateFormStatus,
   getPublishedForms,
+  getPublicForm,
+  getSubmissionStatus,
   submitFormResponse,
   getFormResponses
 } = require("../controllers/formController");
@@ -22,6 +24,8 @@ router.get("/:formId/responses", getFormResponses);
 
 // Public website routes
 router.get("/published", getPublishedForms);
+router.get("/:formId/public", getPublicForm);
+router.get("/:formId/submission", getSubmissionStatus);
 router.post("/:formId/submit", submitFormResponse);
 
 module.exports = router;

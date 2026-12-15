@@ -6,11 +6,10 @@ import {
   LayoutDashboard, Users, FileText, ClipboardList,
   Plus, Search, Bell, Menu, X, Eye, Trash2,
   Send, ChevronRight, CalendarDays, CheckCircle2,
-  Clock, Settings, LogOut, ArrowLeft, Upload
+  Clock, Settings, LogOut, ArrowLeft, Upload, Link2
 } from "lucide-react";
+import { API } from "./api";
 import "./index.css";
-
-const API = "http://localhost:5000/api";
 
 function App() {
   const [page, setPage] = useState("dashboard");
@@ -109,6 +108,18 @@ const createForm = async (event) => {
       }
     } catch (error) {
       notify(error.response?.data?.message || "Could not update form.");
+    }
+  };
+
+  const copyFormLink = async (form) => {
+    const link = `${window.location.origin}/form/${form.formId}`;
+
+    try {
+      await navigator.clipboard.writeText(link);
+      notify(`Link copied: ${link}`);
+    } catch (error) {
+      // Clipboard can be blocked (e.g. non-HTTPS); let the admin copy by hand.
+      window.prompt("Copy this form link:", link);
     }
   };
 
@@ -330,10 +341,11 @@ const createForm = async (event) => {
                     View all <ChevronRight size={16} />
                   </button>
                 </div>
-                <FormTable forms={forms.slice(0, 5)} 
+                <FormTable forms={forms.slice(0, 5)}
                   onPublish={updateStatus}
                   onResponses={viewResponses}
                   onEdit={editForm}
+                  onCopyLink={copyFormLink}
                 />
               </section>
             </>
@@ -367,6 +379,7 @@ const createForm = async (event) => {
                   onPublish={updateStatus}
                   onResponses={viewResponses}
                   onEdit={editForm}
+                  onCopyLink={copyFormLink}
                 />
               </section>
             </>
@@ -670,7 +683,7 @@ const createForm = async (event) => {
   );
 }
 
-function FormTable({ forms, onPublish, onResponses, onEdit }) {
+function FormTable({ forms, onPublish, onResponses, onEdit, onCopyLink }) {
   if (!forms.length) {
     return <EmptyState message="No forms created yet. Create your first dynamic form." />;
   }
@@ -714,6 +727,13 @@ function FormTable({ forms, onPublish, onResponses, onEdit }) {
                       className="small-action view-action"
                       onClick={() => onEdit(form)}>
                       <FileText size={14} /> Edit
+                    </button>
+                  )}
+                  {form.status === "published" && (
+                    <button className="small-action publish-action"
+                      title="Copy the link devotees use to fill this form"
+                      onClick={() => onCopyLink(form)}>
+                      <Link2 size={14} /> Copy link
                     </button>
                   )}
                   {form.status === "published" && (

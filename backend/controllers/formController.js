@@ -201,6 +201,75 @@ const getPublishedForms = async (req, res) => {
   }
 };
 
+// Public: Get one form for its shareable page
+const getPublicForm = async (req, res) => {
+  try {
+    const form = await DynamicForm.findOne({ formId: req.params.formId })
+      .select("formId title description fields status");
+
+    if (!form || form.status === "draft") {
+      return res.status(404).json({
+        success: false,
+        message: "This form does not exist or is not available yet"
+      });
+    }
+
+    if (form.status === "closed") {
+      return res.status(410).json({
+        success: false,
+        closed: true,
+        title: form.title,
+        message: "This form is no longer accepting responses"
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        formId: form.formId,
+        title: form.title,
+        description: form.description,
+        fields: form.fields
+      }
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Unable to load form"
+    });
+  }
+};
+
+// Public: Has this devotee already submitted this form?
+const getSubmissionStatus = async (req, res) => {
+  try {
+    const { devoteeId } = req.query;
+
+    if (!devoteeId) {
+      return res.status(400).json({
+        success: false,
+        message: "Devotee ID is required"
+      });
+    }
+
+    const existing = await FormResponse.findOne({
+      formId: req.params.formId,
+      devoteeId: String(devoteeId)
+    }).select("createdAt");
+
+    return res.status(200).json({
+      success: true,
+      submitted: Boolean(existing),
+      submittedAt: existing ? existing.createdAt : null
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Unable to check submission status"
+    });
+  }
+};
+
 // Public: Submit a form response
 const submitFormResponse = async (req, res) => {
   try {
@@ -249,32 +318,35 @@ const submitFormResponse = async (req, res) => {
 
     const allowedIds = new Set(form.fields.map(field => field.fieldId));
 
+    const choiceTypes = ["select", "radio", "checkbox"];
+
     for (const field of form.fields) {
       const value = responses[field.fieldId];
+      const hasOptions = choiceTypes.includes(field.type) &&
+        field.options.length > 0;
 
-      if (
-        field.required &&
-        (value === undefined || value === null || value === "")
-      ) {
+      // A checkbox without options is a single tick box (e.g. "I agree"),
+      // so an unticked box counts as unanswered.
+      const isEmpty =
+        value === undefined || value === null || value === "" ||
+        (Array.isArray(value) && value.length === 0) ||
+        (field.type === "checkbox" && !hasOptions && value === false);
+
+      if (field.required && isEmpty) {
         return res.status(400).json({
           success: false,
           message: `${field.label} is required`
         });
       }
 
-      if (value !== undefined && !allowedIds.has(field.fieldId)) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid form field"
-        });
-      }
+      if (isEmpty || !hasOptions) continue;
 
-      if (
-        value !== undefined &&
-        field.options.length > 0 &&
-        field.type !== "checkbox" &&
-        !field.options.includes(value)
-      ) {
+      // Checkboxes with options allow several answers; the rest allow one.
+      const values = field.type === "checkbox" && Array.isArray(value)
+        ? value
+        : [value];
+
+      if (values.some(item => !field.options.includes(item))) {
         return res.status(400).json({
           success: false,
           message: `Invalid option for ${field.label}`
@@ -349,6 +421,8 @@ module.exports = {
   getAllForms,
   updateFormStatus,
   getPublishedForms,
+  getPublicForm,
+  getSubmissionStatus,
   submitFormResponse,
   getFormResponses
 };

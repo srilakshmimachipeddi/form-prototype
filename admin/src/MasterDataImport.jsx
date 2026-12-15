@@ -8,8 +8,7 @@ import {
   AlertTriangle,
   RefreshCw
 } from "lucide-react";
-
-const API = "http://localhost:5000/api";
+import { API } from "./api";
 
 export default function MasterDataImport() {
   const [file, setFile] = useState(null);
