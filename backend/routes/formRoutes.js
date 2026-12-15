@@ -13,14 +13,15 @@ const {
   submitFormResponse,
   getFormResponses
 } = require("../controllers/formController");
+const { requireAdmin } = require("../middleware/adminAuth");
 
 
-// Admin prototype routes
-router.post("/", createForm);
-router.put("/:formId", updateForm);
-router.get("/admin/all", getAllForms);
-router.patch("/:formId/status", updateFormStatus);
-router.get("/:formId/responses", getFormResponses);
+// Admin routes (login required)
+router.post("/", requireAdmin, createForm);
+router.put("/:formId", requireAdmin, updateForm);
+router.get("/admin/all", requireAdmin, getAllForms);
+router.patch("/:formId/status", requireAdmin, updateFormStatus);
+router.get("/:formId/responses", requireAdmin, getFormResponses);
 
 // Public website routes
 router.get("/published", getPublishedForms);

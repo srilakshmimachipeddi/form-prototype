@@ -7,11 +7,21 @@ const devoteeRoutes = require("./routes/devoteeRoutes");
 const formRoutes = require("./routes/formRoutes");
 const connectDB = require("./config/db");
 
+const { login, requireAdmin } = require("./middleware/adminAuth");
+
 const app = express();
 
+// Behind Render's proxy: use the visitor's real IP (for login rate limits).
+app.set("trust proxy", 1);
 
 app.use(cors());
 app.use(express.json());
+
+app.post("/api/admin/login", login);
+app.get("/api/admin/session", requireAdmin, (req, res) => {
+  res.json({ success: true });
+});
+
 app.use("/api/import", importRoutes);
 app.use("/api/devotees", devoteeRoutes);
 app.use("/api/forms", formRoutes);

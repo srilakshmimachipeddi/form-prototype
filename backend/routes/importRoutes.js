@@ -6,6 +6,7 @@ const {
   previewImport,
   commitImport
 } = require("../controllers/importController");
+const { requireAdmin } = require("../middleware/adminAuth");
 
 const router = express.Router();
 
@@ -23,7 +24,8 @@ const upload = multer({
   }
 });
 
-router.post("/preview", upload.single("file"), previewImport);
-router.post("/commit", upload.single("file"), commitImport);
+// Admin only. The login check runs before the file is read.
+router.post("/preview", requireAdmin, upload.single("file"), previewImport);
+router.post("/commit", requireAdmin, upload.single("file"), commitImport);
 
 module.exports = router;

@@ -8,7 +8,7 @@ import {
   Send, ChevronRight, CalendarDays, CheckCircle2,
   Clock, Settings, LogOut, ArrowLeft, Upload, Link2
 } from "lucide-react";
-import { API } from "./api";
+import { API, clearAdminToken } from "./api";
 import "./index.css";
 
 function App() {
@@ -145,7 +145,7 @@ const createForm = async (event) => {
 
     try {
       const result = await axios.get(
-        `${API}/devotees/lookup`,
+        `${API}/devotees/admin/lookup`,
         { params: { phone: searchPhone } }
       );
       setDevotee(result.data.data);
@@ -271,6 +271,16 @@ const createForm = async (event) => {
               <span>Administrator</span>
             </div>
           </div>
+          <button
+            className="nav-link"
+            onClick={() => {
+              clearAdminToken();
+              window.dispatchEvent(new Event("hkv-admin-logout"));
+            }}
+          >
+            <LogOut size={19} />
+            <span>Log out</span>
+          </button>
         </div>
       </aside>
 

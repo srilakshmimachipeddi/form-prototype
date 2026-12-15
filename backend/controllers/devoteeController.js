@@ -41,6 +41,45 @@ const lookupDevotee = async (req, res) => {
   }
 };
 
+// Public form: find a devotee by phone, returning only ID and name so that
+// typing someone's number reveals as little as possible.
+const lookupDevoteePublic = async (req, res) => {
+  try {
+    const phone = normalizePhone(req.query.phone);
+
+    if (phone.length < 10 || phone.length > 15) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid phone number"
+      });
+    }
+
+    const devotee = await Devotee.findOne({
+      normalizedPhone: phone,
+      isActive: true
+    }).select("devoteeId name -_id");
+
+    if (!devotee) {
+      return res.status(404).json({
+        success: false,
+        exists: false,
+        message: "No existing devotee found"
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      exists: true,
+      data: { devoteeId: devotee.devoteeId, name: devotee.name }
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Unable to look up devotee"
+    });
+  }
+};
+
 // Register a new devotee
 const registerDevotee = async (req, res) => {
   try {
@@ -142,6 +181,7 @@ const suggestDevotees = async (req, res) => {
 
 module.exports = {
   lookupDevotee,
+  lookupDevoteePublic,
   registerDevotee,
   suggestDevotees
 };

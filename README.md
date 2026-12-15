@@ -21,7 +21,17 @@ npm install
 cp .env.example .env      # on Windows PowerShell: copy .env.example .env
 ```
 
-Open `backend/.env` and paste the connection string into `MONGO_URI`.
+Open `backend/.env`. Paste the connection string into `MONGO_URI`, and set `ADMIN_PASSWORD`.
+
+## Admin login
+
+The admin dashboard asks for a password: the shared `ADMIN_PASSWORD` set on the backend.
+- Locally, it's in `backend/.env`. On Render, it's under the service's **Environment** settings.
+- If `ADMIN_PASSWORD` isn't set, admin pages and APIs stay locked.
+- A login lasts 7 days on that device. **Log out** in the sidebar ends it.
+- Changing the password logs everyone out.
+- After 10 wrong attempts, logins from that device are blocked for 15 minutes.
+- The public form pages (`/form/...`) never need a login.
 
 ```
 cd ../admin
