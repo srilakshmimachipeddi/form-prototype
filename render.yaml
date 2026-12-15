@@ -1,0 +1,17 @@
+# Render Blueprint for the backend API.
+# In Render: New → Blueprint → pick this repository. You will be asked
+# for MONGO_URI (paste the connection string from backend/.env).
+services:
+  - type: web
+    name: hkv-backend
+    runtime: node
+    plan: free
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: MONGO_URI
+        sync: false
+      - key: NODE_VERSION
+        value: "22"
