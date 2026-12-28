@@ -1,7 +1,7 @@
-// Copies devotees who register on a form into the master spreadsheet's
-// "New Registrations" tab, so the team sees them in Google Sheets.
-// Needs the Google key and Editor access to the spreadsheet. Only adds
-// rows; never changes or deletes anything in the sheet.
+// Copies devotees who register on a form into the master tab itself: a
+// new row at the bottom, highlighted, with "Website" in the Source column,
+// so the team can see and check them. Needs the Google key and Editor
+// access. Only adds rows; never changes or deletes existing ones.
 
 const Devotee = require("../models/Devotee");
 const googleSheets = require("./googleSheets");
@@ -9,46 +9,52 @@ const master = require("./masterSheet");
 const { registrationFieldList } = require("./registrationFields");
 const { storageKey, sameHeader } = require("./headers");
 
-const TAB_TITLE = "New Registrations";
+// Light yellow, so new rows stand out until the team clears the colour.
+const HIGHLIGHT = { red: 1, green: 0.95, blue: 0.6 };
+const SOURCE_VALUE = "Website";
 
-// The master spreadsheet and its "New Registrations" tab, or null when
-// copying is not possible (no master sheet or no Google key).
-let tabCache = null;
+// The master tab, or null when copying is not possible.
 const registrationsTab = async () => {
   const settings = await master.getSettings();
-  const parsed = googleSheets.parseSheetUrl(settings.url);
-  if (!parsed || !googleSheets.isConfigured()) return null;
-
-  if (tabCache?.spreadsheetId === parsed.spreadsheetId && tabCache.expiresAt > Date.now()) {
-    return tabCache.value;
+  if (!googleSheets.parseSheetUrl(settings.url) || !googleSheets.isConfigured()) {
+    return null;
   }
-  const tab = await googleSheets.ensureTab(parsed.spreadsheetId, TAB_TITLE);
-  const value = { ...tab, settings };
-  tabCache = { spreadsheetId: parsed.spreadsheetId, value, expiresAt: Date.now() + 10 * 60 * 1000 };
-  return value;
+  return { url: settings.url, settings };
 };
 
-// One row, using the master tab's own column names where they exist, so
-// the row can be copied into the master tab as it is.
-const buildRecord = (devotee, fields, settings) => {
+// One row in the master tab's own columns.
+const buildRecord = (devotee, fields, settings, headers = []) => {
   const record = {
+    [settings.phoneColumn || "Mobile Number"]: devotee.normalizedPhone,
+    [settings.nameColumn || "Name"]: devotee.name,
     Timestamp: new Date(devotee.createdAt || Date.now()).toLocaleString("en-IN", {
       timeZone: "Asia/Kolkata"
     }),
-    [settings.phoneColumn || "Mobile Number"]: devotee.normalizedPhone,
-    [settings.nameColumn || "Name"]: devotee.name
+    Source: SOURCE_VALUE
   };
 
   for (const field of fields || []) {
     if (field.core === "name") continue;
     if (sameHeader(field.header, settings.phoneColumn)) continue;
     if (sameHeader(field.header, settings.nameColumn)) continue;
-    record[field.header] = field.core
-      ? devotee[field.core] || ""
-      : devotee.masterData?.[storageKey(field.header)] || "";
+    const value = field.core
+      ? devotee[field.core]
+      : devotee.masterData?.[storageKey(field.header)];
+    if (!value) continue;
+    // City, District, Address go into the master columns chosen for them.
+    const column = field.core && settings[`${field.core}Column`];
+    record[column || field.header] = value;
   }
 
-  record["Devotee ID"] = devotee.devoteeId;
+  // Profile details from any registration form, when the column is chosen.
+  for (const core of ["city", "district", "address"]) {
+    const column = settings[`${core}Column`];
+    if (!column || !devotee[core]) continue;
+    if (!headers.some((header) => sameHeader(header, column))) continue;
+    if (!Object.keys(record).some((header) => sameHeader(header, column))) {
+      record[column] = devotee[core];
+    }
+  }
   return record;
 };
 
@@ -58,31 +64,37 @@ const markAll = (devotees, status, error = "") =>
     { sheetSync: { status, error } }
   );
 
-// Adds the given devotees as rows. Returns how many were added.
+// Adds the given devotees to the master tab. Returns how many were added.
 const copyRegistrations = async (devotees) => {
   if (devotees.length === 0) return 0;
   const tab = await registrationsTab();
   if (!tab) return 0;
 
   try {
-    let sheet = null;
-    try {
-      sheet = await master.getMasterSheet();
-    } catch {
-      // Master tab unreadable: still copy, with the chosen columns only.
-    }
-    const fields = await registrationFieldList(sheet);
-    const opened = await googleSheets.openSheet(tab.url);
+    const sheet = await googleSheets.openSheet(tab.url, { formatted: true });
+    const fields = await registrationFieldList({
+      headers: sheet.headers.filter(Boolean),
+      settings: tab.settings
+    });
 
-    // Never add someone who is already in the tab.
-    const already = googleSheets.phonesInSheet(opened, tab.settings.phoneColumn || "Mobile Number");
+    // Never add a number that is already in the master tab.
+    const already = googleSheets.phonesInSheet(sheet, tab.settings.phoneColumn);
     const toAdd = devotees.filter((item) => !already.has(item.normalizedPhone));
 
-    await googleSheets.appendRecords(
-      opened,
-      toAdd.map((item) => buildRecord(item, fields, tab.settings))
+    const written = await googleSheets.appendRecords(
+      sheet,
+      toAdd.map((item) => buildRecord(item, fields, tab.settings, sheet.headers))
     );
     await markAll(devotees, "sent");
+    master.clearCache();
+
+    if (written) {
+      try {
+        await googleSheets.highlightRows(sheet, written.firstRow, written.lastRow, HIGHLIGHT);
+      } catch (error) {
+        console.error("Highlighting new registrations failed:", error.message);
+      }
+    }
     return toAdd.length;
   } catch (error) {
     await markAll(devotees, "failed", error.message);
@@ -95,7 +107,7 @@ const copyNewRegistration = async (devotee) => {
   try {
     await copyRegistrations([devotee]);
   } catch (error) {
-    console.error("Copy to New Registrations failed:", error.message);
+    console.error("Copy to the master tab failed:", error.message);
   }
 };
 
@@ -103,7 +115,6 @@ const pendingRegistrations = () =>
   Devotee.find({ source: "website", "sheetSync.status": { $ne: "sent" } }).sort({ createdAt: 1 });
 
 module.exports = {
-  TAB_TITLE,
   registrationsTab,
   copyRegistrations,
   copyNewRegistration,

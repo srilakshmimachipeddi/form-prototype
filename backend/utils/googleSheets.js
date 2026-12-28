@@ -218,7 +218,8 @@ const resolveTab = async (spreadsheetId, gid) => {
 
   const value = {
     spreadsheetTitle: data.properties?.title || "",
-    tabTitle: tab.title
+    tabTitle: tab.title,
+    sheetId: tab.sheetId
   };
   tabCache.set(key, { value, expiresAt: Date.now() + TAB_CACHE_MS });
   return value;
@@ -284,7 +285,7 @@ const openSheet = async (sheetUrl, { formatted = false } = {}) => {
   const parsed = parseSheetUrl(sheetUrl);
   if (!parsed) throw new SheetError("This is not a valid Google Sheet link.");
 
-  const { spreadsheetTitle, tabTitle } = await resolveTab(
+  const { spreadsheetTitle, tabTitle, sheetId } = await resolveTab(
     parsed.spreadsheetId,
     parsed.gid
   );
@@ -306,6 +307,7 @@ const openSheet = async (sheetUrl, { formatted = false } = {}) => {
     spreadsheetId: parsed.spreadsheetId,
     spreadsheetTitle,
     tabTitle,
+    sheetId,
     headers: (rows[0] || []).map((cell) => String(cell ?? "").trim()),
     dataRows: rows.slice(1)
   };
@@ -370,7 +372,7 @@ const appendRecords = async (sheet, records) => {
     sheet.headers = headers;
   }
 
-  await sheetsRequest(
+  const result = await sheetsRequest(
     `${sheet.spreadsheetId}/values/${range("A1")}:append` +
       "?valueInputOption=RAW&insertDataOption=INSERT_ROWS",
     {
@@ -382,6 +384,37 @@ const appendRecords = async (sheet, records) => {
       })
     }
   );
+
+  // Which rows were written, e.g. "'Master Data'!A409:BA410" → 409–410.
+  const match = String(result.updates?.updatedRange || "").match(
+    /!\$?[A-Z]+\$?(\d+)(?::\$?[A-Z]+\$?(\d+))?$/
+  );
+  return match
+    ? { firstRow: Number(match[1]), lastRow: Number(match[2] || match[1]) }
+    : null;
+};
+
+// Colours whole rows (1-based, inclusive), e.g. to mark new registrations.
+const highlightRows = async (sheet, firstRow, lastRow, color) => {
+  if (sheet.sheetId === undefined || !firstRow) return;
+  await sheetsRequest(`${sheet.spreadsheetId}:batchUpdate`, {
+    method: "POST",
+    body: JSON.stringify({
+      requests: [
+        {
+          repeatCell: {
+            range: {
+              sheetId: sheet.sheetId,
+              startRowIndex: firstRow - 1,
+              endRowIndex: lastRow
+            },
+            cell: { userEnteredFormat: { backgroundColor: color } },
+            fields: "userEnteredFormat.backgroundColor"
+          }
+        }
+      ]
+    })
+  });
 };
 
 module.exports = {
@@ -393,6 +426,8 @@ module.exports = {
   describeSheet,
   phonesInSheet,
   appendRecords,
+  highlightRows,
+  cleanTabTitle,
   tabUrl,
   ensureTab,
   createUniqueTab

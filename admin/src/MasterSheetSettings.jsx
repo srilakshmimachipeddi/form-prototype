@@ -10,6 +10,11 @@ export default function MasterSheetSettings() {
   const [headers, setHeaders] = useState([]);
   const [phoneColumn, setPhoneColumn] = useState("");
   const [nameColumn, setNameColumn] = useState("");
+  const [extraColumns, setExtraColumns] = useState({
+    cityColumn: "",
+    districtColumn: "",
+    addressColumn: ""
+  });
   const [status, setStatus] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -28,7 +33,16 @@ export default function MasterSheetSettings() {
     setUrl(data.settings.url);
     setPhoneColumn(data.settings.phoneColumn);
     setNameColumn(data.settings.nameColumn);
-    setHeaders(data.sheet?.headers || []);
+    // A column renamed or removed in the sheet shows as "None", so clear it.
+    const sheetHeaders = data.sheet?.headers || [];
+    const inSheet = (column) =>
+      column && (!sheetHeaders.length || sheetHeaders.includes(column)) ? column : "";
+    setExtraColumns({
+      cityColumn: inSheet(data.settings.cityColumn),
+      districtColumn: inSheet(data.settings.districtColumn),
+      addressColumn: inSheet(data.settings.addressColumn)
+    });
+    setHeaders(sheetHeaders);
     setStatus(data.sheet);
     setError(data.error || "");
   };
@@ -50,6 +64,14 @@ export default function MasterSheetSettings() {
       setHeaders(result.data.sheet.headers);
       if (!result.data.sheet.headers.includes(phoneColumn)) setPhoneColumn("");
       if (!result.data.sheet.headers.includes(nameColumn)) setNameColumn("");
+      setExtraColumns((current) =>
+        Object.fromEntries(
+          Object.entries(current).map(([key, value]) => [
+            key,
+            result.data.sheet.headers.includes(value) ? value : ""
+          ])
+        )
+      );
     } catch (err) {
       setHeaders([]);
       setError(err.response?.data?.message || "Could not open the sheet.");
@@ -64,7 +86,7 @@ export default function MasterSheetSettings() {
     try {
       const body = clear
         ? { url: "" }
-        : { url, phoneColumn, nameColumn };
+        : { url, phoneColumn, nameColumn, ...extraColumns };
       await axios.put(`${API}/master-sheet`, body);
       const result = await axios.get(`${API}/master-sheet`);
       show(result.data);
@@ -95,15 +117,16 @@ export default function MasterSheetSettings() {
     !saved ||
     url !== saved.url ||
     phoneColumn !== saved.phoneColumn ||
-    nameColumn !== saved.nameColumn;
+    nameColumn !== saved.nameColumn ||
+    Object.entries(extraColumns).some(([key, value]) => value !== (saved[key] || ""));
 
-  const select = (value, onChange) => (
+  const select = (value, onChange, empty = "Choose a column") => (
     <select
       value={value}
       onChange={(event) => onChange(event.target.value)}
       className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
     >
-      <option value="">Choose a column</option>
+      <option value="">{empty}</option>
       {headers.map((header) => (
         <option key={header} value={header}>
           {header}
@@ -194,6 +217,22 @@ export default function MasterSheetSettings() {
             </label>
             {select(nameColumn, setNameColumn)}
           </div>
+          {[
+            ["cityColumn", "City column"],
+            ["districtColumn", "District column"],
+            ["addressColumn", "Address column"]
+          ].map(([key, label]) => (
+            <div key={key}>
+              <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                {label} <span className="font-normal text-slate-400">(optional)</span>
+              </label>
+              {select(
+                extraColumns[key],
+                (value) => setExtraColumns((current) => ({ ...current, [key]: value })),
+                "None"
+              )}
+            </div>
+          ))}
         </div>
       )}
 
@@ -247,18 +286,14 @@ export default function MasterSheetSettings() {
 
       {saved?.url && registrations && (
         <div className="mt-4 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700">
-          <p className="font-medium text-slate-900">New registrations</p>
-          {registrations.tabUrl ? (
-            <p className="mt-1">
-              Devotees who register on a form are added to the{" "}
-              <a href={registrations.tabUrl} target="_blank" rel="noreferrer"
-                className="inline-flex items-center gap-1 font-medium text-blue-700 underline">
-                “{registrations.tabTitle}” tab <ExternalLink size={13} />
-              </a>{" "}
-              of this spreadsheet. Check them there, then copy them into the
-              master tab.
-            </p>
-          ) : null}
+          <p className="font-medium text-slate-900">New registrations and answers</p>
+          <p className="mt-1">
+            Devotees who register on a form are added at the bottom of the
+            master tab, <span className="rounded bg-yellow-100 px-1">highlighted
+            in yellow</span>, with “Website” in the Source column. Remove the
+            colour once you have checked a row. Each published form's answers
+            go to its own tab, named after the form.
+          </p>
           {registrations.error && (
             <p className="mt-1 flex items-start gap-1.5 text-red-600">
               <AlertCircle size={16} className="mt-0.5 shrink-0" /> {registrations.error}

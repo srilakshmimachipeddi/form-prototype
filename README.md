@@ -85,14 +85,16 @@ How forms use it:
 - **New devotee:** they see "We couldn't find your mobile number … Register here", with one box per master-sheet column. After registering, they go back to the mobile-number step. When they continue, their details are filled in.
 - **Already submitted this form:** "The registration is already done for mobile number …".
 
-New registrations are saved in the website's database. They are not added to the Google Sheet, which is read-only without a key. Changes made in the sheet show up within a minute.
+Without a key, new registrations and answers are saved only in the website's database, because a public link is read-only. Changes made in the sheet show up within a minute.
 
 ### Keeping the master sheet private, with registrations and answers in Google Sheets (recommended)
 
 With a public link, anyone who gets the link can see every tab. With the Google key, the sheet stays private, and the website also *adds* rows to it:
 
-- **New registrations** go to a **"New Registrations"** tab in the same spreadsheet. The columns use the master tab's names, so a checked row can be copied into the master tab as it is.
-- **Form answers** go to a tab per form. In the form builder, click **Create a responses tab in the master sheet** (it works like Google Forms' "Link to Sheets"), or paste the link of a separate Google Sheet instead.
+- **New registrations** are added at the bottom of the master tab, **highlighted in yellow**, with `Website` in the **Source** column. The team can check them and clear the colour. Numbers already in the tab are never added twice.
+- **Form answers** go to a tab for each form, named after the form (for example, "Vrindavan Trip Registration"). The tab is made in the master spreadsheet when the form is published. Forms published before the sheet was connected get their tab, with their earlier answers, when the sheet is saved or the server restarts.
+
+On the Master Data page you can also choose the **City**, **District** and **Address** columns (optional). Then a new devotee's city, district and address go into those columns of the master tab.
 
 The website only adds rows. It never changes or deletes anything already in the sheet. Everything is also kept in the website's own database, which handles one response per person and stays fast.
 
@@ -107,14 +109,14 @@ Setup:
 
 Without a Google master sheet, go to **Master Data Import → New devotee registration** and tick the columns a new devotee should fill in when their mobile number isn't found. Name is always asked, and you can mark any ticked column as **Required**. The mobile number comes from what they typed.
 
-What a devotee enters here also fills matching questions in every form. The same goes for the columns of devotees imported from the CSV. If nothing is ticked, new devotees get the short registration (name, city, district, address). When a Google master sheet is set, its columns are used instead.
+What a devotee enters here also fills matching questions in every form. The same goes for the columns of devotees imported from the CSV. If nothing is ticked, new devotees get the short registration (name, city, district, address). When a Google master sheet is set, the ticks apply to its columns too. If nothing is ticked, a new devotee fills in all of its columns.
 
 ## Saving responses to a Google Sheet (optional, needs a Google key)
 
-A form can be linked to a Google Sheet. Then:
+With the key and a master sheet, every published form has its own tab in the master spreadsheet. Then:
 
-- Every response is added to the sheet as a new row.
-- When a devotee enters a mobile number that is already in the sheet's mobile number column (or has already submitted the form), they see "The registration is already done for mobile number …". Otherwise they register and fill the form.
+- Every response is added to the form's tab as a new row.
+- When a devotee enters a mobile number that is already in the form's tab (or has already submitted the form), they see "The registration is already done for mobile number …". Otherwise they register and fill the form.
 
 ### One-time setup (Google service account)
 
@@ -128,15 +130,11 @@ A form can be linked to a Google Sheet. Then:
 
 Keep this key private, like the database password. Never commit it.
 
-### Linking a sheet to a form
+### Where answers go
 
-1. In the dashboard, open **Create Form** or **Edit**. The **Google Sheet** section shows the service account's email.
-2. In Google Sheets, click **Share**, and add that email as an **Editor**.
-3. Paste the sheet's link. The tab in the link (`#gid=…`) is used, or the first tab if there is none.
-4. Set **Mobile number column** to the header (row 1) of the column that holds mobile numbers. The default is `Mobile Number`.
-5. Click **Check sheet**, then save the form.
+Each published form writes to its own tab in the master spreadsheet (see above). The service account needs **Editor** access to the spreadsheet. The **Submissions** page links to the form's tab.
 
-An empty sheet gets its headers with the first response. Columns already in the sheet keep their place, and missing ones are added at the end.
+An empty tab gets its headers with the first response. Columns already in the tab keep their place, and missing ones are added at the end.
 
 If Google can't be reached, the response is still saved. **Submissions** then shows how many responses aren't in the sheet yet, with a **Send to sheet** button.
 

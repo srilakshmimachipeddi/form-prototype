@@ -6,6 +6,8 @@ const normalizePhone = require("../utils/normalizePhone");
 const sheets = require("../utils/googleSheets");
 const master = require("../utils/masterSheet");
 const { publicRegistration } = require("../utils/registrationFields");
+const responseCopies = require("../utils/responseCopies");
+const { buildSheetRecord } = responseCopies;
 const { storageKey } = require("../utils/headers");
 
 const DEFAULT_PHONE_COLUMN = "Mobile Number";
@@ -48,38 +50,7 @@ const sheetErrorResponse = (res, error) =>
     message: error.message
   });
 
-const formatSheetValue = (value) => {
-  if (value === undefined || value === null) return "";
-  if (Array.isArray(value)) return value.join(", ");
-  if (value === true) return "Yes";
-  if (value === false) return "No";
-  return value;
-};
 
-// One sheet row: who, when, then each question by its label.
-const buildSheetRecord = (form, devotee, response) => {
-  const record = {
-    Timestamp: new Date(response.createdAt || Date.now()).toLocaleString(
-      "en-IN",
-      { timeZone: "Asia/Kolkata" }
-    ),
-    [form.sheetPhoneColumn || DEFAULT_PHONE_COLUMN]:
-      devotee?.normalizedPhone || "",
-    Name: devotee?.name || "",
-    City: devotee?.city || "",
-    District: devotee?.district || ""
-  };
-
-  for (const field of form.fields) {
-    let header = field.label;
-    for (let n = 2; header in record; n += 1) header = `${field.label} (${n})`;
-    record[header] = formatSheetValue(response.responses?.[field.fieldId]);
-  }
-
-  record["Devotee ID"] = response.devoteeId;
-  record["Response ID"] = response.responseId;
-  return record;
-};
 
 // Admin: Create a new form
 const createForm = async (req, res) => {
@@ -171,7 +142,7 @@ const updateFormStatus = async (req, res) => {
       });
     }
 
-    const form = await DynamicForm.findOneAndUpdate(
+    let form = await DynamicForm.findOneAndUpdate(
       { formId: req.params.formId },
       { status },
       { new: true, runValidators: true }
@@ -182,6 +153,15 @@ const updateFormStatus = async (req, res) => {
         success: false,
         message: "Form not found"
       });
+    }
+
+    // Publishing gives the form its own tab in the master spreadsheet.
+    if (status === "published") {
+      try {
+        form = await responseCopies.linkFormToMasterTab(form);
+      } catch (error) {
+        console.error("Could not make a tab for", form.formId, "-", error.message);
+      }
     }
 
     return res.status(200).json({
@@ -420,7 +400,7 @@ const submitFormResponse = async (req, res) => {
       });
     }
 
-    const [form, devotee] = await Promise.all([
+    let [form, devotee] = await Promise.all([
       DynamicForm.findOne({ formId, status: "published" }),
       Devotee.findOne({ devoteeId, isActive: true })
     ]);
@@ -500,6 +480,15 @@ const submitFormResponse = async (req, res) => {
         success: false,
         message: "Response contains unknown fields"
       });
+    }
+
+    // No tab yet (e.g. published before the sheet was connected): make it.
+    if (!form.googleSheetUrl) {
+      try {
+        form = await responseCopies.linkFormToMasterTab(form);
+      } catch (error) {
+        console.error("Could not make a tab for", formId, "-", error.message);
+      }
     }
 
     // Linked Google Sheet: read it once, both to catch a registration made
@@ -709,8 +698,9 @@ const identifyDevotee = async (req, res) => {
             name: master.valueByHeader(row, sheet.settings.nameColumn) || "Devotee",
             phone: master.valueByHeader(row, sheet.settings.phoneColumn) || phone,
             normalizedPhone: phone,
-            city: master.valueByHeader(row, "City") || "",
-            district: master.valueByHeader(row, "District") || "",
+            city: master.valueByHeader(row, sheet.settings.cityColumn || "City") || "",
+            district: master.valueByHeader(row, sheet.settings.districtColumn || "District") || "",
+            address: master.valueByHeader(row, sheet.settings.addressColumn || "Address") || "",
             masterData
           }
         },
@@ -755,37 +745,6 @@ const getGoogleSheetsStatus = (req, res) => {
   });
 };
 
-// Admin: Make a new tab for a form's responses in the master spreadsheet
-// and return its link (like Google Forms' "Link to Sheets").
-const createResponsesTab = async (req, res) => {
-  try {
-    const settings = await master.getSettings();
-    const parsed = sheets.parseSheetUrl(settings.url);
-    if (!parsed) {
-      return res.status(400).json({
-        success: false,
-        message: "Connect the Google master sheet first (Master Data page)"
-      });
-    }
-    if (!sheets.isConfigured()) {
-      return res.status(400).json({
-        success: false,
-        message: "The Google key is not set up on the server"
-      });
-    }
-
-    const title = String(req.body.title || "").trim() || "Form";
-    const tab = await sheets.createUniqueTab(parsed.spreadsheetId, `Form - ${title}`);
-    return res.status(201).json({ success: true, data: tab });
-  } catch (error) {
-    if (error instanceof sheets.SheetError) return sheetErrorResponse(res, error);
-    return res.status(500).json({
-      success: false,
-      message: "Unable to create the responses tab"
-    });
-  }
-};
-
 // Admin: Test a sheet link before saving the form.
 const checkGoogleSheet = async (req, res) => {
   try {
@@ -828,48 +787,8 @@ const syncResponsesToSheet = async (req, res) => {
       });
     }
 
-    const pending = await FormResponse.find({
-      formId: form.formId,
-      "sheetSync.status": { $ne: "sent" }
-    }).sort({ createdAt: 1 });
-
-    if (pending.length === 0) {
-      return res.status(200).json({ success: true, sent: 0, skipped: 0 });
-    }
-
-    const sheet = await sheets.openSheet(form.googleSheetUrl);
-    const phones = sheets.phonesInSheet(sheet, form.sheetPhoneColumn);
-
-    const devotees = await Devotee.find({
-      devoteeId: { $in: pending.map(item => item.devoteeId) }
-    });
-    const byId = new Map(devotees.map(item => [item.devoteeId, item]));
-
-    const toSend = [];
-    const skipped = [];
-    for (const response of pending) {
-      const devotee = byId.get(response.devoteeId);
-      if (devotee && phones.has(devotee.normalizedPhone)) {
-        skipped.push(response);
-      } else {
-        toSend.push({ response, record: buildSheetRecord(form, devotee, response) });
-        if (devotee) phones.add(devotee.normalizedPhone);
-      }
-    }
-
-    await sheets.appendRecords(sheet, toSend.map(item => item.record));
-
-    const done = [...toSend.map(item => item.response), ...skipped];
-    await FormResponse.updateMany(
-      { _id: { $in: done.map(item => item._id) } },
-      { sheetSync: { status: "sent", error: "" } }
-    );
-
-    return res.status(200).json({
-      success: true,
-      sent: toSend.length,
-      skipped: skipped.length
-    });
+    const result = await responseCopies.sendPendingResponses(form);
+    return res.status(200).json({ success: true, ...result });
   } catch (error) {
     if (error instanceof sheets.SheetError) return sheetErrorResponse(res, error);
     return res.status(500).json({
@@ -910,7 +829,6 @@ module.exports = {
   getFormResponses,
   checkPhoneRegistration,
   identifyDevotee,
-  createResponsesTab,
   getGoogleSheetsStatus,
   checkGoogleSheet,
   syncResponsesToSheet

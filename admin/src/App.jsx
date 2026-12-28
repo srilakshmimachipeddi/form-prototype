@@ -7,7 +7,7 @@ import {
   Plus, Search, Bell, Menu, X, Eye, Trash2,
   Send, ChevronRight, CalendarDays, CheckCircle2,
   Clock, Settings, LogOut, ArrowLeft, Upload, Link2, Sheet,
-  ExternalLink, AlertCircle
+  ExternalLink
 } from "lucide-react";
 import { API, clearAdminToken } from "./api";
 import "./index.css";
@@ -30,12 +30,10 @@ function App() {
 
   const [googleSheetUrl, setGoogleSheetUrl] = useState("");
   const [sheetPhoneColumn, setSheetPhoneColumn] = useState("Mobile Number");
-  const [sheetCheck, setSheetCheck] = useState(null);
   const [googleStatus, setGoogleStatus] = useState(null);
   const [syncing, setSyncing] = useState(false);
   const [masterHeaders, setMasterHeaders] = useState([]);
   const [masterConnected, setMasterConnected] = useState(false);
-  const [creatingTab, setCreatingTab] = useState(false);
 
   const [searchPhone, setSearchPhone] = useState("");
   const [devotee, setDevotee] = useState(null);
@@ -86,45 +84,12 @@ function App() {
     setDescription("");
     setGoogleSheetUrl("");
     setSheetPhoneColumn("Mobile Number");
-    setSheetCheck(null);
     setEditingFormId(null);
     setEditingStatus("draft");
     setPage("builder");
   };
 
-  const checkSheet = async () => {
-    setSheetCheck({ loading: true });
-    try {
-      const result = await axios.post(`${API}/forms/admin/check-sheet`, {
-        url: googleSheetUrl,
-        phoneColumn: sheetPhoneColumn
-      });
-      setSheetCheck({ data: result.data.data });
-    } catch (error) {
-      setSheetCheck({
-        error: error.response?.data?.message || "Could not check the sheet."
-      });
-    }
-  };
 
-  // A new tab for this form's responses in the master spreadsheet.
-  const createResponsesTab = async () => {
-    setCreatingTab(true);
-    try {
-      const result = await axios.post(`${API}/forms/admin/create-sheet-tab`, {
-        title: title || "Untitled form"
-      });
-      setGoogleSheetUrl(result.data.data.url);
-      setSheetPhoneColumn("Mobile Number");
-      setSheetCheck({ created: result.data.data });
-    } catch (error) {
-      setSheetCheck({
-        error: error.response?.data?.message || "Could not create the tab."
-      });
-    } finally {
-      setCreatingTab(false);
-    }
-  };
 
   const syncToSheet = async () => {
     setSyncing(true);
@@ -206,7 +171,6 @@ const createForm = async (event) => {
     setFields([]);
     setGoogleSheetUrl("");
     setSheetPhoneColumn("Mobile Number");
-    setSheetCheck(null);
     setEditingFormId(null);
 
     await loadForms();
@@ -281,7 +245,6 @@ const createForm = async (event) => {
     setDescription(form.description || "");
     setGoogleSheetUrl(form.googleSheetUrl || "");
     setSheetPhoneColumn(form.sheetPhoneColumn || "Mobile Number");
-    setSheetCheck(null);
 
     setFields(
       form.fields.map(field => ({
@@ -561,124 +524,31 @@ const createForm = async (event) => {
                       placeholder="Explain the purpose of this form..." />
                   </section>
 
-                  {/* Writing responses to a sheet needs the Google key. */}
-                  {(googleStatus?.configured || googleSheetUrl) && (
+                  {/* Answers go to the form's own tab in the master spreadsheet. */}
+                  {googleStatus?.configured && masterConnected && (
                   <section className="content-card">
-                    <div className="section-heading">
-                      <div>
-                        <h2>Save responses to a Google Sheet (optional)</h2>
-                        <p>
-                          Every response is added as a row, like Google Forms'
-                          linked sheet. Use a new tab in the master sheet, or
-                          paste the link of a separate Google Sheet.
-                        </p>
-                      </div>
-                      <Sheet className="text-green-600" size={22} />
-                    </div>
-
-                    {googleStatus && !googleStatus.configured && (
-                      <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
-                        Google Sheets is not set up on the server yet
-                        (GOOGLE_SERVICE_ACCOUNT_JSON). Forms still work
-                        without a sheet.
-                      </p>
-                    )}
-
-                    {googleStatus?.configured && (
-                      <p className="mb-3 rounded-lg bg-blue-50 px-3 py-2 text-sm text-slate-700">
-                        First share your sheet with{" "}
-                        <strong className="break-all">{googleStatus.serviceAccountEmail}</strong>{" "}
-                        as an <strong>Editor</strong>.{" "}
-                        <button
-                          type="button"
-                          className="font-medium text-[#2457a7] underline"
-                          onClick={async () => {
-                            try {
-                              await navigator.clipboard.writeText(googleStatus.serviceAccountEmail);
-                              notify("Email copied.");
-                            } catch {
-                              window.prompt("Copy this email:", googleStatus.serviceAccountEmail);
-                            }
-                          }}
-                        >
-                          Copy email
-                        </button>
-                      </p>
-                    )}
-
-                    {googleStatus?.configured && masterConnected && !googleSheetUrl && (
-                      <button type="button" className="primary-button mb-2"
-                        disabled={creatingTab} onClick={createResponsesTab}>
-                        <Sheet size={17} />
-                        {creatingTab ? "Creating…" : "Create a responses tab in the master sheet"}
-                      </button>
-                    )}
-
-                    {sheetCheck?.created && (
-                      <p className="mb-2 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">
-                        Created the tab “{sheetCheck.created.title}”.{" "}
-                        <a className="underline" href={sheetCheck.created.url}
-                          target="_blank" rel="noreferrer">Open it</a>. Save the form
-                        to start adding responses there.
-                      </p>
-                    )}
-
-                    <label className="form-label">
-                      Google Sheet link {googleStatus?.configured && masterConnected ? "(or paste a separate sheet)" : ""}
-                    </label>
-                    <input className="text-input" value={googleSheetUrl}
-                      onChange={e => { setGoogleSheetUrl(e.target.value); setSheetCheck(null); }}
-                      placeholder="https://docs.google.com/spreadsheets/d/..." />
-                    {googleSheetUrl.startsWith("https://docs.google.com/") && (
-                      <a className="mt-1 inline-flex items-center gap-1 text-sm text-[#2457a7] underline"
-                        href={googleSheetUrl} target="_blank" rel="noreferrer">
-                        Open this sheet <ExternalLink size={13} />
-                      </a>
-                    )}
-
-                    <label className="form-label">Mobile number column (in the sheet)</label>
-                    <input className="text-input" list="sheet-headers"
-                      value={sheetPhoneColumn}
-                      onChange={e => { setSheetPhoneColumn(e.target.value); setSheetCheck(null); }}
-                      placeholder="Mobile Number" />
-                    <datalist id="sheet-headers">
-                      {(sheetCheck?.data?.headers || []).map(header => (
-                        <option key={header} value={header} />
-                      ))}
-                    </datalist>
-
-                    <button type="button" className="secondary-button mt-4"
-                      disabled={!googleSheetUrl.trim() || sheetCheck?.loading}
-                      onClick={checkSheet}>
-                      {sheetCheck?.loading ? "Checking…" : "Check sheet"}
-                    </button>
-
-                    {sheetCheck?.error && (
-                      <p className="mt-3 flex items-start gap-1.5 text-sm text-red-600">
-                        <AlertCircle size={16} className="mt-0.5 shrink-0" />
-                        {sheetCheck.error}
-                      </p>
-                    )}
-
-                    {sheetCheck?.data && (
-                      <div className="mt-3 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">
-                        <p className="flex items-center gap-1.5 font-medium">
-                          <CheckCircle2 size={16} /> Connected to
-                          “{sheetCheck.data.spreadsheetTitle}” › {sheetCheck.data.tabTitle}
-                          {" "}({sheetCheck.data.dataRows} rows)
-                        </p>
-                        {sheetCheck.data.phoneColumnFound ? (
-                          <p className="mt-1">“{sheetPhoneColumn}” column found. Numbers in it count as registered.</p>
-                        ) : sheetCheck.data.dataRows === 0 ? (
-                          <p className="mt-1">The sheet is empty. Its columns are added with the first response.</p>
+                    <div className="flex items-start gap-3">
+                      <Sheet className="mt-0.5 shrink-0 text-green-600" size={22} />
+                      <div className="text-sm text-slate-700">
+                        <h2 className="text-base font-semibold text-slate-900">Answers in Google Sheets</h2>
+                        {googleSheetUrl.startsWith("https://") ? (
+                          <p className="mt-1">
+                            Every answer is added to this form's own tab in the
+                            master sheet.{" "}
+                            <a className="inline-flex items-center gap-1 font-medium text-[#2457a7] underline"
+                              href={googleSheetUrl} target="_blank" rel="noreferrer">
+                              Open the tab <ExternalLink size={13} />
+                            </a>
+                          </p>
                         ) : (
-                          <p className="mt-1 text-red-700">
-                            No “{sheetPhoneColumn}” column. Choose one of:{" "}
-                            {sheetCheck.data.headers.join(", ") || "(no headers in row 1)"}
+                          <p className="mt-1">
+                            When you publish this form, a tab named
+                            “{title.trim() || "the form's title"}” is added to the
+                            master sheet, and every answer goes there.
                           </p>
                         )}
                       </div>
-                    )}
+                    </div>
                   </section>
                   )}
 

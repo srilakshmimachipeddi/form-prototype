@@ -7,6 +7,7 @@ const devoteeRoutes = require("./routes/devoteeRoutes");
 const formRoutes = require("./routes/formRoutes");
 const masterSheetRoutes = require("./routes/masterSheetRoutes");
 const connectDB = require("./config/db");
+const { linkPublishedForms } = require("./utils/responseCopies");
 
 const { login, requireAdmin } = require("./middleware/adminAuth");
 
@@ -50,6 +51,11 @@ const startServer = async () => {
   app.listen(PORT, () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });
+
+  // Published forms without a tab in the master spreadsheet get one.
+  linkPublishedForms({ retryClaimed: true })
+    .then((linked) => linked && console.log(`Linked ${linked} form(s) to the master sheet`))
+    .catch((error) => console.error("Linking forms failed:", error.message));
 };
 
 startServer();

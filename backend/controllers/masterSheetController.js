@@ -2,17 +2,12 @@ const master = require("../utils/masterSheet");
 const registration = require("../utils/registrationFields");
 const googleSheets = require("../utils/googleSheets");
 const copies = require("../utils/registrationCopies");
+const { linkPublishedForms } = require("../utils/responseCopies");
 
-// Where new registrations are copied, and how many are not there yet.
+// How many website registrations are not in the master tab yet.
 const registrationsStatus = async () => {
   if (!googleSheets.isConfigured()) return null;
-  const pending = await copies.pendingRegistrations().countDocuments();
-  try {
-    const tab = await copies.registrationsTab();
-    return tab ? { tabUrl: tab.url, tabTitle: tab.title, pending } : null;
-  } catch (error) {
-    return { pending, error: error.message };
-  }
+  return { pending: await copies.pendingRegistrations().countDocuments() };
 };
 
 // How the sheet is read: privately with the Google key, or by public link.
@@ -86,6 +81,11 @@ const saveMasterSheetSettings = async (req, res) => {
     const url = String(req.body.url || "").trim();
     const phoneColumn = String(req.body.phoneColumn || "").trim();
     const nameColumn = String(req.body.nameColumn || "").trim();
+    const optional = {
+      cityColumn: String(req.body.cityColumn || "").trim(),
+      districtColumn: String(req.body.districtColumn || "").trim(),
+      addressColumn: String(req.body.addressColumn || "").trim()
+    };
 
     if (!url) {
       await master.saveSettings({ url: "", phoneColumn: "", nameColumn: "" });
@@ -100,7 +100,7 @@ const saveMasterSheetSettings = async (req, res) => {
     }
 
     const sheet = await master.loadSheet(url, phoneColumn);
-    for (const column of [phoneColumn, nameColumn]) {
+    for (const column of [phoneColumn, nameColumn, ...Object.values(optional).filter(Boolean)]) {
       if (!sheet.headers.some((header) => sameHeader(header, column))) {
         return res.status(400).json({
           success: false,
@@ -109,7 +109,12 @@ const saveMasterSheetSettings = async (req, res) => {
       }
     }
 
-    await master.saveSettings({ url, phoneColumn, nameColumn });
+    await master.saveSettings({ url, phoneColumn, nameColumn, ...optional });
+
+    // Published forms get their tabs now, in the background.
+    linkPublishedForms().catch((error) =>
+      console.error("Linking forms to the master sheet failed:", error.message)
+    );
     return res.status(200).json({ success: true, sheet: summary(sheet) });
   } catch (error) {
     return errorResponse(res, error, "Unable to save the master sheet");

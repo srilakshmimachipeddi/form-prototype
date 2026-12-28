@@ -30,7 +30,11 @@ const getSettings = async () => {
   return {
     url: value.url || "",
     phoneColumn: value.phoneColumn || "",
-    nameColumn: value.nameColumn || ""
+    nameColumn: value.nameColumn || "",
+    // Optional: master columns for the devotee's city, district, address.
+    cityColumn: value.cityColumn || "",
+    districtColumn: value.districtColumn || "",
+    addressColumn: value.addressColumn || ""
   };
 };
 
@@ -185,8 +189,11 @@ const knownValues = (sheet, devotee, phone) => {
   const row = sheet?.byPhone.get(phone);
   if (row) {
     for (const [header, value] of Object.entries(row)) put(header, value);
-    // "Name" also works for the sheet's name column (e.g. "మీ పేరు").
+    // "Name", "City", … also work for the sheet's own columns for them.
     put("Name", valueByHeader(row, sheet.settings.nameColumn));
+    put("City", valueByHeader(row, sheet.settings.cityColumn || "City"));
+    put("District", valueByHeader(row, sheet.settings.districtColumn || "District"));
+    put("Address", valueByHeader(row, sheet.settings.addressColumn || "Address"));
   }
   return values;
 };
@@ -259,8 +266,14 @@ const registrationFields = (sheet) =>
       required: sameHeader(header, sheet.settings.nameColumn)
     }));
 
+// Forget the cached copy (e.g. after the website added rows).
+const clearCache = () => {
+  cache = null;
+};
+
 module.exports = {
   MasterSheetError,
+  clearCache,
   getSettings,
   saveSettings,
   loadSheet,
