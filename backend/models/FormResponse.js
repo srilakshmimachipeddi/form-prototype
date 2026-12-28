@@ -22,6 +22,18 @@ const formResponseSchema = new mongoose.Schema(
     responses: {
       type: mongoose.Schema.Types.Mixed,
       required: true
+    },
+    // Copy in the form's Google Sheet: "none" (no sheet), "sent" or "failed".
+    sheetSync: {
+      status: {
+        type: String,
+        enum: ["none", "sent", "failed"],
+        default: "none"
+      },
+      error: {
+        type: String,
+        default: ""
+      }
     }
   },
   { timestamps: true }

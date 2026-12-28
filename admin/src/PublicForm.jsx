@@ -12,17 +12,10 @@ import {
 import { API } from "./api";
 
 // Steps: loading → (unavailable) | phone → (register) → fill → done
-//        and "already" when this devotee has submitted before.
+//        and "already" when this mobile number is already registered
+//        (in this form's responses or in its linked Google Sheet).
 
 const digitsOnly = (value) => String(value || "").replace(/\D/g, "");
-
-const formatDate = (value) =>
-  value
-    ? new Date(value).toLocaleString(undefined, {
-        dateStyle: "medium",
-        timeStyle: "short"
-      })
-    : "";
 
 const isChoiceWithOptions = (field) =>
   ["select", "radio", "checkbox"].includes(field.type) &&
@@ -51,7 +44,7 @@ export default function PublicForm({ formId }) {
 
   const [answers, setAnswers] = useState({});
   const [fieldErrors, setFieldErrors] = useState({});
-  const [submittedAt, setSubmittedAt] = useState(null);
+  const [registeredPhone, setRegisteredPhone] = useState("");
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -78,19 +71,15 @@ export default function PublicForm({ formId }) {
     loadForm();
   }, [formId]);
 
-  // After we know who the devotee is, see whether they already responded.
-  const continueAs = async (person) => {
+  const continueAs = (person) => {
     setDevotee(person);
-    const result = await axios.get(`${API}/forms/${formId}/submission`, {
-      params: { devoteeId: person.devoteeId }
-    });
+    setStep("fill");
+  };
 
-    if (result.data.submitted) {
-      setSubmittedAt(result.data.submittedAt);
-      setStep("already");
-    } else {
-      setStep("fill");
-    }
+  const showAlreadyRegistered = (number) => {
+    setRegisteredPhone(number);
+    setStep("already");
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const findDevotee = async (event) => {
@@ -105,10 +94,20 @@ export default function PublicForm({ formId }) {
 
     setBusy(true);
     try {
+      // Already registered for this form (here or in its Google Sheet)?
+      // If this check fails, carry on: submitting checks again.
+      const check = await axios
+        .get(`${API}/forms/${formId}/check-phone`, { params: { phone: digits } })
+        .catch(() => null);
+      if (check?.data?.registered) {
+        showAlreadyRegistered(check.data.phone);
+        return;
+      }
+
       const result = await axios.get(`${API}/devotees/lookup`, {
         params: { phone: digits }
       });
-      await continueAs(result.data.data);
+      continueAs(result.data.data);
     } catch (err) {
       if (err.response?.status === 404) {
         setStep("register");
@@ -139,7 +138,7 @@ export default function PublicForm({ formId }) {
         name: registration.name.trim(),
         phone: digitsOnly(phone)
       });
-      await continueAs({
+      continueAs({
         ...result.data.data,
         city: registration.city.trim(),
         district: registration.district.trim()
@@ -147,7 +146,7 @@ export default function PublicForm({ formId }) {
     } catch (err) {
       // Someone registered this number a moment ago: carry on as them.
       if (err.response?.status === 409 && err.response.data.devoteeId) {
-        await continueAs({
+        continueAs({
           devoteeId: err.response.data.devoteeId,
           name: registration.name.trim(),
           city: registration.city.trim(),
@@ -224,8 +223,7 @@ export default function PublicForm({ formId }) {
     } catch (err) {
       const data = err.response?.data;
       if (err.response?.status === 409) {
-        setSubmittedAt(data.submittedAt);
-        setStep("already");
+        showAlreadyRegistered(data?.phone || digitsOnly(phone));
       } else if (err.response?.status === 404 && !data?.message?.includes("Devotee")) {
         setUnavailable({
           title: form.title,
@@ -242,6 +240,7 @@ export default function PublicForm({ formId }) {
 
   const startOver = () => {
     setDevotee(null);
+    setRegisteredPhone("");
     setPhone("");
     setAnswers({});
     setFieldErrors({});
@@ -454,13 +453,14 @@ export default function PublicForm({ formId }) {
                 <div className="flex flex-col items-center py-6 text-center">
                   <CheckCircle2 className="text-[#2457a7]" size={40} />
                   <h2 className="mt-4 text-xl font-bold text-slate-900">
-                    You've already responded
+                    Already registered
                   </h2>
-                  <p className="mt-2 text-sm text-slate-500">
-                    {devotee?.name ? `${devotee.name}, you` : "You"} submitted
-                    this form
-                    {submittedAt ? ` on ${formatDate(submittedAt)}` : ""}.
-                    Each person can respond once.
+                  <p className="mt-2 text-slate-700">
+                    The registration is already done for mobile number{" "}
+                    <span className="font-semibold">{registeredPhone}</span>.
+                  </p>
+                  <p className="mt-1 text-sm text-slate-500">
+                    Each mobile number can register once.
                   </p>
                   <button
                     type="button"

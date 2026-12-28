@@ -11,7 +11,11 @@ const {
   getPublicForm,
   getSubmissionStatus,
   submitFormResponse,
-  getFormResponses
+  getFormResponses,
+  checkPhoneRegistration,
+  getGoogleSheetsStatus,
+  checkGoogleSheet,
+  syncResponsesToSheet
 } = require("../controllers/formController");
 const { requireAdmin } = require("../middleware/adminAuth");
 
@@ -22,11 +26,15 @@ router.put("/:formId", requireAdmin, updateForm);
 router.get("/admin/all", requireAdmin, getAllForms);
 router.patch("/:formId/status", requireAdmin, updateFormStatus);
 router.get("/:formId/responses", requireAdmin, getFormResponses);
+router.get("/admin/google-sheets", requireAdmin, getGoogleSheetsStatus);
+router.post("/admin/check-sheet", requireAdmin, checkGoogleSheet);
+router.post("/:formId/sheet-sync", requireAdmin, syncResponsesToSheet);
 
 // Public website routes
 router.get("/published", getPublishedForms);
 router.get("/:formId/public", getPublicForm);
 router.get("/:formId/submission", getSubmissionStatus);
+router.get("/:formId/check-phone", checkPhoneRegistration);
 router.post("/:formId/submit", submitFormResponse);
 
 module.exports = router;

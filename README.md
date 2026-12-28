@@ -69,6 +69,37 @@ Open the address Vite prints. The dashboard expects the backend at `http://local
 Links only work for other people once the app is hosted online. On `localhost` they open only on your own computer.
 If the backend is hosted somewhere else, set `VITE_API_URL` (for example in `admin/.env`) to its `/api` address.
 
+## Google Sheets (optional)
+
+A form can be linked to a Google Sheet. Then:
+
+- Every response is added to the sheet as a new row.
+- When a devotee enters a mobile number that is already in the sheet's mobile number column (or has already submitted the form), they see "The registration is already done for mobile number …". Otherwise they register and fill the form.
+
+### One-time setup (Google service account)
+
+1. Open https://console.cloud.google.com, and create a project (or pick one).
+2. Go to **APIs & Services → Library**, search for **Google Sheets API**, and click **Enable**.
+3. Go to **APIs & Services → Credentials → Create credentials → Service account**. Give it a name (e.g. `hkv-forms`), then click **Done**.
+4. Open the service account, then go to **Keys → Add key → Create new key → JSON**. A `.json` file downloads.
+5. Put the file's contents in the backend environment variable `GOOGLE_SERVICE_ACCOUNT_JSON`. Either paste the JSON on one line, or paste it base64-encoded:
+   - **Render:** hkv-backend → **Environment** → add the variable, then redeploy.
+   - **Local:** add it to `backend/.env`.
+
+Keep this key private, like the database password. Never commit it.
+
+### Linking a sheet to a form
+
+1. In the dashboard, open **Create Form** or **Edit**. The **Google Sheet** section shows the service account's email.
+2. In Google Sheets, click **Share**, and add that email as an **Editor**.
+3. Paste the sheet's link. The tab in the link (`#gid=…`) is used, or the first tab if there is none.
+4. Set **Mobile number column** to the header (row 1) of the column that holds mobile numbers. The default is `Mobile Number`.
+5. Click **Check sheet**, then save the form.
+
+An empty sheet gets its headers with the first response. Columns already in the sheet keep their place, and missing ones are added at the end.
+
+If Google can't be reached, the response is still saved. **Submissions** then shows how many responses aren't in the sheet yet, with a **Send to sheet** button.
+
 ## Optional: load sample data
 
 ```

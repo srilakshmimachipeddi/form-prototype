@@ -6,7 +6,8 @@ import {
   LayoutDashboard, Users, FileText, ClipboardList,
   Plus, Search, Bell, Menu, X, Eye, Trash2,
   Send, ChevronRight, CalendarDays, CheckCircle2,
-  Clock, Settings, LogOut, ArrowLeft, Upload, Link2
+  Clock, Settings, LogOut, ArrowLeft, Upload, Link2, Sheet,
+  ExternalLink, AlertCircle
 } from "lucide-react";
 import { API, clearAdminToken } from "./api";
 import "./index.css";
@@ -26,6 +27,12 @@ function App() {
   const [editingFormId, setEditingFormId] = useState(null);
   const [editingStatus, setEditingStatus] = useState("draft");
   const [showPreview, setShowPreview] = useState(false);
+
+  const [googleSheetUrl, setGoogleSheetUrl] = useState("");
+  const [sheetPhoneColumn, setSheetPhoneColumn] = useState("Mobile Number");
+  const [sheetCheck, setSheetCheck] = useState(null);
+  const [googleStatus, setGoogleStatus] = useState(null);
+  const [syncing, setSyncing] = useState(false);
 
   const [searchPhone, setSearchPhone] = useState("");
   const [devotee, setDevotee] = useState(null);
@@ -53,7 +60,56 @@ function App() {
 
   useEffect(() => {
     loadForms();
+    axios.get(`${API}/forms/admin/google-sheets`)
+      .then(result => setGoogleStatus(result.data))
+      .catch(() => setGoogleStatus(null));
   }, []);
+
+  const startNewForm = () => {
+    setFields([]);
+    setTitle("");
+    setDescription("");
+    setGoogleSheetUrl("");
+    setSheetPhoneColumn("Mobile Number");
+    setSheetCheck(null);
+    setEditingFormId(null);
+    setEditingStatus("draft");
+    setPage("builder");
+  };
+
+  const checkSheet = async () => {
+    setSheetCheck({ loading: true });
+    try {
+      const result = await axios.post(`${API}/forms/admin/check-sheet`, {
+        url: googleSheetUrl,
+        phoneColumn: sheetPhoneColumn
+      });
+      setSheetCheck({ data: result.data.data });
+    } catch (error) {
+      setSheetCheck({
+        error: error.response?.data?.message || "Could not check the sheet."
+      });
+    }
+  };
+
+  const syncToSheet = async () => {
+    setSyncing(true);
+    try {
+      const result = await axios.post(
+        `${API}/forms/${selectedForm.formId}/sheet-sync`
+      );
+      const { sent, skipped } = result.data;
+      notify(
+        `Sent ${sent} response${sent === 1 ? "" : "s"} to the Google Sheet` +
+        (skipped ? ` (${skipped} already there).` : ".")
+      );
+      await viewResponses(selectedForm);
+    } catch (error) {
+      notify(error.response?.data?.message || "Could not send to the sheet.");
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const notify = (message) => {
     setNotice(message);
@@ -74,7 +130,13 @@ const createForm = async (event) => {
     return;
   }
 
-  const formData = { title, description, fields };
+  const formData = {
+    title,
+    description,
+    fields,
+    googleSheetUrl,
+    sheetPhoneColumn
+  };
 
   try {
     if (editingFormId) {
@@ -108,6 +170,9 @@ const createForm = async (event) => {
     setTitle("");
     setDescription("");
     setFields([]);
+    setGoogleSheetUrl("");
+    setSheetPhoneColumn("Mobile Number");
+    setSheetCheck(null);
     setEditingFormId(null);
 
     await loadForms();
@@ -180,6 +245,9 @@ const createForm = async (event) => {
     setEditingFormId(form.formId);
     setTitle(form.title);
     setDescription(form.description || "");
+    setGoogleSheetUrl(form.googleSheetUrl || "");
+    setSheetPhoneColumn(form.sheetPhoneColumn || "Mobile Number");
+    setSheetCheck(null);
 
     setFields(
       form.fields.map(field => ({
@@ -334,13 +402,7 @@ const createForm = async (event) => {
                   <h1>Welcome to AIKYA Vidya</h1>
                   <p className="subheading">Manage devotees, forms and registrations from one place.</p>
                 </div>
-                <button className="primary-button" onClick={() => {
-                  setFields([]);
-                  setTitle("");
-                  setDescription("");
-                  setEditingFormId(null);
-                  setPage("builder");
-                }}>
+                <button className="primary-button" onClick={startNewForm}>
                   <Plus size={18} /> Create New Form
                 </button>
               </div>
@@ -386,13 +448,7 @@ const createForm = async (event) => {
                   <h1>Dynamic Forms</h1>
                   <p className="subheading">Create and manage forms for your community.</p>
                 </div>
-                <button className="primary-button" onClick={() => {
-                  setFields([]);
-                  setTitle("");
-                  setDescription("");
-                  setEditingFormId(null);
-                  setPage("builder");
-                }}>
+                <button className="primary-button" onClick={startNewForm}>
                   <Plus size={18} /> Create Form
                 </button>
               </div>
@@ -468,6 +524,99 @@ const createForm = async (event) => {
                       value={description}
                       onChange={e => setDescription(e.target.value)}
                       placeholder="Explain the purpose of this form..." />
+                  </section>
+
+                  <section className="content-card">
+                    <div className="section-heading">
+                      <div>
+                        <h2>Google Sheet (optional)</h2>
+                        <p>
+                          Every response is added to this sheet. A mobile number
+                          that is already in the sheet is told the registration
+                          is already done.
+                        </p>
+                      </div>
+                      <Sheet className="text-green-600" size={22} />
+                    </div>
+
+                    {googleStatus && !googleStatus.configured && (
+                      <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                        Google Sheets is not set up on the server yet
+                        (GOOGLE_SERVICE_ACCOUNT_JSON). Forms still work
+                        without a sheet.
+                      </p>
+                    )}
+
+                    {googleStatus?.configured && (
+                      <p className="mb-3 rounded-lg bg-blue-50 px-3 py-2 text-sm text-slate-700">
+                        First share your sheet with{" "}
+                        <strong className="break-all">{googleStatus.serviceAccountEmail}</strong>{" "}
+                        as an <strong>Editor</strong>.{" "}
+                        <button
+                          type="button"
+                          className="font-medium text-[#2457a7] underline"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(googleStatus.serviceAccountEmail);
+                              notify("Email copied.");
+                            } catch {
+                              window.prompt("Copy this email:", googleStatus.serviceAccountEmail);
+                            }
+                          }}
+                        >
+                          Copy email
+                        </button>
+                      </p>
+                    )}
+
+                    <label className="form-label">Google Sheet link</label>
+                    <input className="text-input" value={googleSheetUrl}
+                      onChange={e => { setGoogleSheetUrl(e.target.value); setSheetCheck(null); }}
+                      placeholder="https://docs.google.com/spreadsheets/d/..." />
+
+                    <label className="form-label">Mobile number column (in the sheet)</label>
+                    <input className="text-input" list="sheet-headers"
+                      value={sheetPhoneColumn}
+                      onChange={e => { setSheetPhoneColumn(e.target.value); setSheetCheck(null); }}
+                      placeholder="Mobile Number" />
+                    <datalist id="sheet-headers">
+                      {(sheetCheck?.data?.headers || []).map(header => (
+                        <option key={header} value={header} />
+                      ))}
+                    </datalist>
+
+                    <button type="button" className="secondary-button mt-4"
+                      disabled={!googleSheetUrl.trim() || sheetCheck?.loading}
+                      onClick={checkSheet}>
+                      {sheetCheck?.loading ? "Checking…" : "Check sheet"}
+                    </button>
+
+                    {sheetCheck?.error && (
+                      <p className="mt-3 flex items-start gap-1.5 text-sm text-red-600">
+                        <AlertCircle size={16} className="mt-0.5 shrink-0" />
+                        {sheetCheck.error}
+                      </p>
+                    )}
+
+                    {sheetCheck?.data && (
+                      <div className="mt-3 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">
+                        <p className="flex items-center gap-1.5 font-medium">
+                          <CheckCircle2 size={16} /> Connected to
+                          “{sheetCheck.data.spreadsheetTitle}” › {sheetCheck.data.tabTitle}
+                          {" "}({sheetCheck.data.dataRows} rows)
+                        </p>
+                        {sheetCheck.data.phoneColumnFound ? (
+                          <p className="mt-1">“{sheetPhoneColumn}” column found. Numbers in it count as registered.</p>
+                        ) : sheetCheck.data.dataRows === 0 ? (
+                          <p className="mt-1">The sheet is empty. Its columns are added with the first response.</p>
+                        ) : (
+                          <p className="mt-1 text-red-700">
+                            No “{sheetPhoneColumn}” column. Choose one of:{" "}
+                            {sheetCheck.data.headers.join(", ") || "(no headers in row 1)"}
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </section>
 
                   <section className="content-card">
@@ -598,6 +747,30 @@ const createForm = async (event) => {
                   View forms
                 </button>
               </div>
+              {selectedForm?.googleSheetUrl && (() => {
+                const notInSheet = responses.filter(
+                  response => response.sheetSync?.status !== "sent"
+                ).length;
+                return (
+                  <section className="content-card mb-4 flex flex-wrap items-center gap-3 text-sm">
+                    <Sheet className="text-green-600" size={20} />
+                    <a className="inline-flex items-center gap-1 font-medium text-[#2457a7] underline"
+                      href={selectedForm.googleSheetUrl} target="_blank" rel="noreferrer">
+                      Open Google Sheet <ExternalLink size={14} />
+                    </a>
+                    <span className="text-slate-600">
+                      {notInSheet === 0
+                        ? "All responses are in the sheet."
+                        : `${notInSheet} response${notInSheet === 1 ? " is" : "s are"} not in the sheet yet.`}
+                    </span>
+                    {notInSheet > 0 && (
+                      <button className="secondary-button" disabled={syncing} onClick={syncToSheet}>
+                        {syncing ? "Sending…" : "Send to sheet"}
+                      </button>
+                    )}
+                  </section>
+                );
+              })()}
               <section className="content-card">
                 {selectedForm ? (
                   responses.length === 0 ? (
@@ -611,6 +784,11 @@ const createForm = async (event) => {
                             <span>{new Date(response.createdAt).toLocaleString()}</span>
                           </div>
                           <p className="helper-text">Devotee ID: {response.devoteeId}</p>
+                          {selectedForm.googleSheetUrl && response.sheetSync?.status === "failed" && (
+                            <p className="mt-1 text-sm text-red-600">
+                              Not in the Google Sheet{response.sheetSync.error ? `: ${response.sheetSync.error}` : ""}
+                            </p>
+                          )}
                           {Object.entries(response.responses || {}).map(([key, value]) => (
                             <div className="response-answer" key={key}>
                               <span>{key}</span>
@@ -738,6 +916,11 @@ function FormTable({ forms, onPublish, onResponses, onEdit, onCopyLink }) {
               <td>
                 <strong>{form.title}</strong>
                 <small>{form.formId}</small>
+                {form.googleSheetUrl && (
+                  <small className="inline-flex items-center gap-1 text-green-700">
+                    <Sheet size={12} /> Google Sheet linked
+                  </small>
+                )}
               </td>
               <td>{form.fields?.length || 0} fields</td>
               <td>

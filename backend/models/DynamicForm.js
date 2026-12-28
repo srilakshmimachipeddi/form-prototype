@@ -67,6 +67,18 @@ const dynamicFormSchema = new mongoose.Schema(
       type: String,
       enum: ["draft", "published", "closed"],
       default: "draft"
+    },
+    // Optional Google Sheet: responses are added to it, and a mobile number
+    // already in its mobile number column counts as registered.
+    googleSheetUrl: {
+      type: String,
+      trim: true,
+      default: ""
+    },
+    sheetPhoneColumn: {
+      type: String,
+      trim: true,
+      default: "Mobile Number"
     }
   },
   { timestamps: true }

@@ -2,6 +2,81 @@
 const DynamicForm = require("../models/DynamicForm");
 const FormResponse = require("../models/FormResponse");
 const Devotee = require("../models/Devotee");
+const normalizePhone = require("../utils/normalizePhone");
+const sheets = require("../utils/googleSheets");
+
+const DEFAULT_PHONE_COLUMN = "Mobile Number";
+
+const alreadyRegisteredMessage = (phone) =>
+  `The registration is already done for mobile number ${phone}.`;
+
+// Reads and checks the optional Google Sheet settings sent with a form.
+// Returns { googleSheetUrl, sheetPhoneColumn } or throws a SheetError.
+const readSheetSettings = async (body) => {
+  const googleSheetUrl = String(body.googleSheetUrl || "").trim();
+  const sheetPhoneColumn =
+    String(body.sheetPhoneColumn || "").trim() || DEFAULT_PHONE_COLUMN;
+
+  if (!googleSheetUrl) {
+    return { googleSheetUrl: "", sheetPhoneColumn };
+  }
+
+  if (!sheets.parseSheetUrl(googleSheetUrl)) {
+    throw new sheets.SheetError("This is not a valid Google Sheet link.");
+  }
+
+  const sheet = await sheets.openSheet(googleSheetUrl);
+  const info = sheets.describeSheet(sheet, sheetPhoneColumn);
+
+  if (info.dataRows > 0 && !info.phoneColumnFound) {
+    throw new sheets.SheetError(
+      `The sheet has no "${sheetPhoneColumn}" column. ` +
+        `Its columns are: ${info.headers.join(", ") || "(none)"}.`
+    );
+  }
+
+  return { googleSheetUrl, sheetPhoneColumn };
+};
+
+const sheetErrorResponse = (res, error) =>
+  res.status(error.status || 400).json({
+    success: false,
+    sheetError: true,
+    message: error.message
+  });
+
+const formatSheetValue = (value) => {
+  if (value === undefined || value === null) return "";
+  if (Array.isArray(value)) return value.join(", ");
+  if (value === true) return "Yes";
+  if (value === false) return "No";
+  return value;
+};
+
+// One sheet row: who, when, then each question by its label.
+const buildSheetRecord = (form, devotee, response) => {
+  const record = {
+    Timestamp: new Date(response.createdAt || Date.now()).toLocaleString(
+      "en-IN",
+      { timeZone: "Asia/Kolkata" }
+    ),
+    [form.sheetPhoneColumn || DEFAULT_PHONE_COLUMN]:
+      devotee?.normalizedPhone || "",
+    Name: devotee?.name || "",
+    City: devotee?.city || "",
+    District: devotee?.district || ""
+  };
+
+  for (const field of form.fields) {
+    let header = field.label;
+    for (let n = 2; header in record; n += 1) header = `${field.label} (${n})`;
+    record[header] = formatSheetValue(response.responses?.[field.fieldId]);
+  }
+
+  record["Devotee ID"] = response.devoteeId;
+  record["Response ID"] = response.responseId;
+  return record;
+};
 
 // Admin: Create a new form
 const createForm = async (req, res) => {
@@ -34,10 +109,19 @@ const createForm = async (req, res) => {
       });
     }
 
+    let sheetSettings;
+    try {
+      sheetSettings = await readSheetSettings(req.body);
+    } catch (error) {
+      if (error instanceof sheets.SheetError) return sheetErrorResponse(res, error);
+      throw error;
+    }
+
     const form = await DynamicForm.create({
       title,
       description,
-      fields
+      fields,
+      ...sheetSettings
     });
 
     return res.status(201).json({
@@ -181,9 +265,19 @@ const updateForm = async (req, res) => {
       });
     }
 
+    let sheetSettings;
+    try {
+      sheetSettings = await readSheetSettings(req.body);
+    } catch (error) {
+      if (error instanceof sheets.SheetError) return sheetErrorResponse(res, error);
+      throw error;
+    }
+
     form.title = title.trim();
     form.description = description || "";
     form.fields = fields;
+    form.googleSheetUrl = sheetSettings.googleSheetUrl;
+    form.sheetPhoneColumn = sheetSettings.sheetPhoneColumn;
 
     await form.save();
 
@@ -331,7 +425,8 @@ const submitFormResponse = async (req, res) => {
       return res.status(409).json({
         success: false,
         alreadySubmitted: true,
-        message: "You have already submitted this form",
+        phone: devotee.normalizedPhone,
+        message: alreadyRegisteredMessage(devotee.normalizedPhone),
         responseId: existingResponse.responseId,
         submittedAt: existingResponse.createdAt
       });
@@ -386,11 +481,48 @@ const submitFormResponse = async (req, res) => {
       });
     }
 
+    // Linked Google Sheet: read it once, both to catch a registration made
+    // there and to add this response as a new row.
+    let sheet = null;
+    if (form.googleSheetUrl) {
+      try {
+        sheet = await sheets.openSheet(form.googleSheetUrl);
+        const phones = sheets.phonesInSheet(sheet, form.sheetPhoneColumn);
+        if (phones.has(devotee.normalizedPhone)) {
+          return res.status(409).json({
+            success: false,
+            alreadySubmitted: true,
+            phone: devotee.normalizedPhone,
+            message: alreadyRegisteredMessage(devotee.normalizedPhone)
+          });
+        }
+      } catch (error) {
+        // Never lose a response because Google is unreachable: save it and
+        // let the admin resend it to the sheet later.
+        console.error("Sheet read failed for", formId, "-", error.message);
+      }
+    }
+
     const savedResponse = await FormResponse.create({
       formId,
       devoteeId,
-      responses
+      responses,
+      sheetSync: { status: form.googleSheetUrl ? "failed" : "none" }
     });
+
+    if (form.googleSheetUrl) {
+      try {
+        if (!sheet) sheet = await sheets.openSheet(form.googleSheetUrl);
+        await sheets.appendRecords(sheet, [
+          buildSheetRecord(form, devotee, savedResponse)
+        ]);
+        savedResponse.sheetSync = { status: "sent", error: "" };
+      } catch (error) {
+        console.error("Sheet write failed for", formId, "-", error.message);
+        savedResponse.sheetSync = { status: "failed", error: error.message };
+      }
+      await savedResponse.save();
+    }
 
     return res.status(201).json({
       success: true,
@@ -413,6 +545,169 @@ const submitFormResponse = async (req, res) => {
       success: false,
       message: "Unable to submit form response",
       error: error.message
+    });
+  }
+};
+
+// Public: Is this mobile number already registered for this form?
+// Checks the form's responses and, if linked, its Google Sheet.
+const checkPhoneRegistration = async (req, res) => {
+  try {
+    const phone = normalizePhone(req.query.phone);
+
+    if (phone.length < 10 || phone.length > 15) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid phone number"
+      });
+    }
+
+    const form = await DynamicForm.findOne({
+      formId: req.params.formId,
+      status: "published"
+    }).select("formId googleSheetUrl sheetPhoneColumn");
+
+    if (!form) {
+      return res.status(404).json({
+        success: false,
+        message: "Published form not found"
+      });
+    }
+
+    const devotees = await Devotee.find({ normalizedPhone: phone })
+      .select("devoteeId");
+    const existing = devotees.length
+      ? await FormResponse.findOne({
+          formId: form.formId,
+          devoteeId: { $in: devotees.map(item => item.devoteeId) }
+        }).select("createdAt")
+      : null;
+
+    let registered = Boolean(existing);
+
+    if (!registered && form.googleSheetUrl) {
+      try {
+        const sheet = await sheets.openSheet(form.googleSheetUrl);
+        registered = sheets.phonesInSheet(sheet, form.sheetPhoneColumn).has(phone);
+      } catch (error) {
+        // The submit step checks the sheet again, so carry on.
+        console.error("Sheet check failed for", form.formId, "-", error.message);
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      registered,
+      phone,
+      submittedAt: existing ? existing.createdAt : null,
+      message: registered ? alreadyRegisteredMessage(phone) : ""
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Unable to check this mobile number"
+    });
+  }
+};
+
+// Admin: Is Google Sheets set up, and which email must sheets be shared with?
+const getGoogleSheetsStatus = (req, res) => {
+  res.status(200).json({
+    success: true,
+    configured: sheets.isConfigured(),
+    serviceAccountEmail: sheets.serviceAccountEmail()
+  });
+};
+
+// Admin: Test a sheet link before saving the form.
+const checkGoogleSheet = async (req, res) => {
+  try {
+    const url = String(req.body.url || "").trim();
+    const phoneColumn =
+      String(req.body.phoneColumn || "").trim() || DEFAULT_PHONE_COLUMN;
+
+    if (!sheets.parseSheetUrl(url)) {
+      throw new sheets.SheetError("This is not a valid Google Sheet link.");
+    }
+
+    const sheet = await sheets.openSheet(url);
+    return res.status(200).json({
+      success: true,
+      data: sheets.describeSheet(sheet, phoneColumn)
+    });
+  } catch (error) {
+    if (error instanceof sheets.SheetError) return sheetErrorResponse(res, error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to check the Google Sheet"
+    });
+  }
+};
+
+// Admin: Send responses that are not in the sheet yet (failed earlier, or
+// received before the sheet was linked). Numbers already in the sheet are
+// skipped, so nothing is added twice.
+const syncResponsesToSheet = async (req, res) => {
+  try {
+    const form = await DynamicForm.findOne({ formId: req.params.formId });
+
+    if (!form) {
+      return res.status(404).json({ success: false, message: "Form not found" });
+    }
+    if (!form.googleSheetUrl) {
+      return res.status(400).json({
+        success: false,
+        message: "This form has no Google Sheet linked"
+      });
+    }
+
+    const pending = await FormResponse.find({
+      formId: form.formId,
+      "sheetSync.status": { $ne: "sent" }
+    }).sort({ createdAt: 1 });
+
+    if (pending.length === 0) {
+      return res.status(200).json({ success: true, sent: 0, skipped: 0 });
+    }
+
+    const sheet = await sheets.openSheet(form.googleSheetUrl);
+    const phones = sheets.phonesInSheet(sheet, form.sheetPhoneColumn);
+
+    const devotees = await Devotee.find({
+      devoteeId: { $in: pending.map(item => item.devoteeId) }
+    });
+    const byId = new Map(devotees.map(item => [item.devoteeId, item]));
+
+    const toSend = [];
+    const skipped = [];
+    for (const response of pending) {
+      const devotee = byId.get(response.devoteeId);
+      if (devotee && phones.has(devotee.normalizedPhone)) {
+        skipped.push(response);
+      } else {
+        toSend.push({ response, record: buildSheetRecord(form, devotee, response) });
+        if (devotee) phones.add(devotee.normalizedPhone);
+      }
+    }
+
+    await sheets.appendRecords(sheet, toSend.map(item => item.record));
+
+    const done = [...toSend.map(item => item.response), ...skipped];
+    await FormResponse.updateMany(
+      { _id: { $in: done.map(item => item._id) } },
+      { sheetSync: { status: "sent", error: "" } }
+    );
+
+    return res.status(200).json({
+      success: true,
+      sent: toSend.length,
+      skipped: skipped.length
+    });
+  } catch (error) {
+    if (error instanceof sheets.SheetError) return sheetErrorResponse(res, error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to send responses to the sheet"
     });
   }
 };
@@ -445,5 +740,9 @@ module.exports = {
   getPublicForm,
   getSubmissionStatus,
   submitFormResponse,
-  getFormResponses
+  getFormResponses,
+  checkPhoneRegistration,
+  getGoogleSheetsStatus,
+  checkGoogleSheet,
+  syncResponsesToSheet
 };
