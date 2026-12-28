@@ -228,7 +228,9 @@ const sameHeader = (a, b) =>
   String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
 
 // Reads the form's sheet once: tab, header row (row 1) and data rows.
-const openSheet = async (sheetUrl) => {
+// `formatted`: cells as shown in the sheet (dates as text) instead of
+// raw values (dates as day numbers).
+const openSheet = async (sheetUrl, { formatted = false } = {}) => {
   const parsed = parseSheetUrl(sheetUrl);
   if (!parsed) throw new SheetError("This is not a valid Google Sheet link.");
 
@@ -241,7 +243,7 @@ const openSheet = async (sheetUrl) => {
   try {
     data = await sheetsRequest(
       `${parsed.spreadsheetId}/values/${encodeURIComponent(quoteTab(tabTitle))}` +
-        "?valueRenderOption=UNFORMATTED_VALUE"
+        `?valueRenderOption=${formatted ? "FORMATTED_VALUE" : "UNFORMATTED_VALUE"}`
     );
   } catch (error) {
     // The tab may have been renamed since it was cached.

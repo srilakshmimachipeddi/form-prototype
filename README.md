@@ -87,6 +87,15 @@ How forms use it:
 
 New registrations are saved in the website's database. They are not added to the Google Sheet, which is read-only without a key. Changes made in the sheet show up within a minute.
 
+### Keeping the master sheet private (recommended)
+
+With a public link, anyone who gets the link can see every tab of the sheet. To keep it private, use the Google key instead:
+
+1. Create the service account key: follow steps 1–4 of "One-time setup" under "Saving responses to a Google Sheet" below.
+2. On Render, open hkv-backend → **Environment**, and add `GOOGLE_SERVICE_ACCOUNT_JSON` with the key file's contents. Then click **Manual Deploy**.
+3. In Google Sheets, click **Share** and add the service account's email (shown on the Master Data page) as a **Viewer**. Set **General access** back to **Restricted**.
+4. Open the master data tab, and copy the link from the address bar. It ends in `#gid=…`. Paste it on the Master Data page, click **Check sheet**, and save. Only that tab is read; the other tabs never are.
+
 ## New devotee registration (columns from imported master data)
 
 Without a Google master sheet, go to **Master Data Import → New devotee registration** and tick the columns a new devotee should fill in when their mobile number isn't found. Name is always asked, and you can mark any ticked column as **Required**. The mobile number comes from what they typed.

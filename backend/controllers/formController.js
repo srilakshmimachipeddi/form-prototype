@@ -723,7 +723,7 @@ const identifyDevotee = async (req, res) => {
     }
 
     const values = master.knownValues(sheet, devotee, phone);
-    const headers = sheet ? sheet.headers : Object.keys(values);
+    const headers = Object.keys(values);
 
     return res.status(200).json({
       success: true,

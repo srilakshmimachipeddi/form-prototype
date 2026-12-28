@@ -1,7 +1,10 @@
 // The master sheet: one Google Sheet listing all devotees, used by every
-// form. It is read through its public link ("Anyone with the link can
-// view"), so no Google key is needed. If a Google service account is set
-// up (GOOGLE_SERVICE_ACCOUNT_JSON), a private sheet works too.
+// form. Two ways to read it:
+//  - private (safer): with a Google service account key
+//    (GOOGLE_SERVICE_ACCOUNT_JSON), the sheet is shared only with the
+//    service account's email as a Viewer;
+//  - public link: "Anyone with the link can view", no key needed.
+// The tab is the one in the link (#gid=…), so other tabs are never read.
 
 const { parse } = require("csv-parse/sync");
 const Setting = require("../models/Setting");
@@ -71,7 +74,7 @@ const readPublicCsv = async (parsed) => {
 };
 
 const readWithServiceAccount = async (url) => {
-  const sheet = await googleSheets.openSheet(url);
+  const sheet = await googleSheets.openSheet(url, { formatted: true });
   return [sheet.headers, ...sheet.dataRows];
 };
 
@@ -80,16 +83,22 @@ const loadSheet = async (url, phoneColumn) => {
   const parsed = googleSheets.parseSheetUrl(url);
   if (!parsed) throw new MasterSheetError("This is not a valid Google Sheet link.");
 
+  // With a key: read privately. Without: through the public link.
   let table;
-  try {
-    table = await readPublicCsv(parsed);
-  } catch (error) {
-    if (!googleSheets.isConfigured()) throw error;
+  if (googleSheets.isConfigured()) {
     try {
       table = await readWithServiceAccount(url);
-    } catch {
+    } catch (error) {
+      if (/No access/.test(error.message)) {
+        throw new MasterSheetError(
+          `No access to this sheet. In Google Sheets click Share and add ` +
+            `${googleSheets.serviceAccountEmail()} as a Viewer.`
+        );
+      }
       throw error;
     }
+  } else {
+    table = await readPublicCsv(parsed);
   }
 
   const headers = (table[0] || []).map((cell) => String(cell ?? "").trim());
@@ -153,7 +162,8 @@ const valueByHeader = (values, header) => {
 // or what is stored with them (imported or registered on a form).
 const knownValues = (sheet, devotee, phone) => {
   const row = sheet?.byPhone.get(phone);
-  if (row) return row;
+  // "Name" also works for the sheet's name column (e.g. "మీ పేరు").
+  if (row) return { Name: valueByHeader(row, sheet.settings.nameColumn), ...row };
   if (!devotee) return {};
 
   const values = {};

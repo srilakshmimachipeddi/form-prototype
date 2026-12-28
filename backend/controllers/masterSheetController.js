@@ -1,5 +1,12 @@
 const master = require("../utils/masterSheet");
 const registration = require("../utils/registrationFields");
+const googleSheets = require("../utils/googleSheets");
+
+// How the sheet is read: privately with the Google key, or by public link.
+const access = () => ({
+  privateAccess: googleSheets.isConfigured(),
+  serviceAccountEmail: googleSheets.serviceAccountEmail()
+});
 const { sameHeader } = require("../utils/headers");
 
 const errorResponse = (res, error, fallback) => {
@@ -24,18 +31,24 @@ const getMasterSheetSettings = async (req, res) => {
   try {
     const settings = await master.getSettings();
     if (!settings.url) {
-      return res.status(200).json({ success: true, settings, sheet: null });
+      return res.status(200).json({ success: true, settings, sheet: null, ...access() });
     }
 
     try {
       const sheet = await master.getMasterSheet();
-      return res.status(200).json({ success: true, settings, sheet: summary(sheet) });
+      return res.status(200).json({
+        success: true,
+        settings,
+        sheet: summary(sheet),
+        ...access()
+      });
     } catch (error) {
       return res.status(200).json({
         success: true,
         settings,
         sheet: null,
-        error: error.message
+        error: error.message,
+        ...access()
       });
     }
   } catch (error) {

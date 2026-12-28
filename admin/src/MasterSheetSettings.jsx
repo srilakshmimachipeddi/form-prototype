@@ -14,8 +14,13 @@ export default function MasterSheetSettings() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [access, setAccess] = useState({ privateAccess: false });
 
   const show = (data) => {
+    setAccess({
+      privateAccess: Boolean(data.privateAccess),
+      serviceAccountEmail: data.serviceAccountEmail
+    });
     setSaved(data.settings);
     setUrl(data.settings.url);
     setPhoneColumn(data.settings.phoneColumn);
@@ -102,12 +107,33 @@ export default function MasterSheetSettings() {
         </div>
       </div>
 
-      <p className="mt-4 rounded-lg bg-blue-50 px-3 py-2 text-sm text-slate-700">
-        In Google Sheets click <strong>Share</strong> → General access →{" "}
-        <strong>Anyone with the link</strong> (Viewer), then paste the link
-        here. Anyone who has the link can see the sheet, so share it only
-        with the admin team.
-      </p>
+      {loaded && access.privateAccess ? (
+        <div className="mt-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-slate-700">
+          <p>
+            <strong>Private access is on.</strong> In Google Sheets click{" "}
+            <strong>Share</strong> and add{" "}
+            <strong className="break-all">{access.serviceAccountEmail}</strong>{" "}
+            as a <strong>Viewer</strong>. Keep General access set to{" "}
+            <strong>Restricted</strong>.
+          </p>
+          <p className="mt-1">
+            Open the master data tab and copy the link from the address bar
+            (it ends in <code>#gid=…</code>). Only that tab is read.
+          </p>
+        </div>
+      ) : loaded ? (
+        <div className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <p>
+            Without the Google key, the sheet must be shared as{" "}
+            <strong>Anyone with the link</strong> (Viewer). Then anyone who
+            has the link can see <strong>every tab</strong> of it.
+          </p>
+          <p className="mt-1">
+            To keep it private, set up the Google key first (see the README,
+            "Keeping the master sheet private").
+          </p>
+        </div>
+      ) : null}
 
       <label className="mb-1.5 mt-4 block text-sm font-medium text-slate-700">
         Sheet link
