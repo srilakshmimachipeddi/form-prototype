@@ -96,7 +96,8 @@ const linkFormToMasterTab = async (form) => {
 
   // Claim the form first, so two requests never make two tabs.
   const claimed = await DynamicForm.findOneAndUpdate(
-    { formId: form.formId, googleSheetUrl: "" },
+    // null also matches forms made before this setting existed.
+    { formId: form.formId, googleSheetUrl: { $in: ["", null] } },
     { googleSheetUrl: "pending" },
     { returnDocument: "after" }
   );
@@ -127,7 +128,10 @@ const linkPublishedForms = async ({ retryClaimed = false } = {}) => {
   if (retryClaimed) {
     await DynamicForm.updateMany({ googleSheetUrl: "pending" }, { googleSheetUrl: "" });
   }
-  const forms = await DynamicForm.find({ status: "published", googleSheetUrl: "" });
+  const forms = await DynamicForm.find({
+    status: "published",
+    googleSheetUrl: { $in: ["", null] }
+  });
   let linked = 0;
   for (const form of forms) {
     try {
