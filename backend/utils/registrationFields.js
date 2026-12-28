@@ -18,7 +18,7 @@ const CORE_FIELDS = [
 ];
 
 // Every column in the database, with how many devotees have a value.
-const availableColumns = async () => {
+const availableColumns = async (sheet = null) => {
   const [counts, extra] = await Promise.all([
     Promise.all(
       CORE_FIELDS.map((field) =>
@@ -43,6 +43,15 @@ const availableColumns = async () => {
     const header = headerFromStorageKey(item._id);
     if (columns.some((column) => sameHeader(column.header, header))) continue;
     columns.push({ header, count: item.count });
+  }
+
+  // Columns only in the master sheet (added after the CSV import).
+  for (const header of sheet?.headers || []) {
+    if (sameHeader(header, sheet.settings.phoneColumn)) continue;
+    if (sameHeader(header, sheet.settings.nameColumn)) continue;
+    if (columns.some((column) => sameHeader(column.header, header))) continue;
+    const count = sheet.rows.filter((row) => String(row[header] || "").trim()).length;
+    columns.push({ header, count, inSheetOnly: true });
   }
   return columns;
 };
@@ -78,16 +87,26 @@ const saveChosenFields = async (fields) => {
   return clean;
 };
 
-// What the public form shows: { fields, source } or null for the short
-// built-in registration (name, city, district, address).
+// The details a new devotee fills in: [{ header, required, core? }], or
+// null for the short built-in registration. The admin's ticks are used
+// when there are any; otherwise, with a master sheet, all its columns.
+const registrationFieldList = async (sheet) => {
+  const chosen = await getChosenFields();
+  if (chosen.length) return chosen;
+  if (!sheet) return null;
+  return master.registrationFields(sheet).map((field) =>
+    sameHeader(field.header, sheet.settings.nameColumn)
+      ? { ...field, core: "name" }
+      : field
+  );
+};
+
+// What the public form shows.
 const publicRegistration = async (sheet) => {
-  if (sheet) {
-    return { source: "sheet", fields: master.registrationFields(sheet) };
-  }
-  const fields = await getChosenFields();
-  if (!fields.length) return null;
+  const fields = await registrationFieldList(sheet);
+  if (!fields) return null;
   return {
-    source: "database",
+    source: sheet ? "sheet" : "database",
     fields: fields.map(({ header, required }) => ({ header, required }))
   };
 };
@@ -97,5 +116,6 @@ module.exports = {
   availableColumns,
   getChosenFields,
   saveChosenFields,
+  registrationFieldList,
   publicRegistration
 };

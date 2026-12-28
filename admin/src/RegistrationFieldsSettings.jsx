@@ -112,8 +112,8 @@ export default function RegistrationFieldsSettings() {
 
       {usingSheet && (
         <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          A Google master sheet is set, so new devotees fill in its columns.
-          These choices are used when no master sheet is set.
+          The Google master sheet is connected. Your ticks apply to it too;
+          if nothing is ticked, new devotees fill in all of its columns.
         </p>
       )}
 

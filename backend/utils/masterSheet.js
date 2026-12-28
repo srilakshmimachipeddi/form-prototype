@@ -158,28 +158,35 @@ const valueByHeader = (values, header) => {
   return undefined;
 };
 
-// A devotee's known details as { header: value }: their master sheet row,
-// or what is stored with them (imported or registered on a form).
+// A devotee's known details as { header: value }: what is stored with
+// them (imported or registered on a form), with their master sheet row on
+// top, so the sheet's current values win.
 const knownValues = (sheet, devotee, phone) => {
-  const row = sheet?.byPhone.get(phone);
-  // "Name" also works for the sheet's name column (e.g. "మీ పేరు").
-  if (row) return { Name: valueByHeader(row, sheet.settings.nameColumn), ...row };
-  if (!devotee) return {};
-
   const values = {};
-  for (const [key, value] of Object.entries(devotee.masterData || {})) {
-    values[headerFromStorageKey(key)] = value;
-  }
-  if (sheet?.settings.nameColumn) values[sheet.settings.nameColumn] = devotee.name;
-  if (sheet?.settings.phoneColumn) {
-    values[sheet.settings.phoneColumn] = devotee.normalizedPhone;
-  }
-  for (const [field, label] of [
-    ["name", "Name"], ["city", "City"], ["district", "District"], ["address", "Address"]
-  ]) {
-    if (devotee[field] && valueByHeader(values, label) === undefined) {
-      values[label] = devotee[field];
+  const put = (header, value) => {
+    if (value === undefined || value === null || String(value).trim() === "") return;
+    for (const name of Object.keys(values)) {
+      if (headerKey(name) === headerKey(header)) delete values[name];
     }
+    values[header] = value;
+  };
+
+  if (devotee) {
+    for (const [key, value] of Object.entries(devotee.masterData || {})) {
+      put(headerFromStorageKey(key), value);
+    }
+    put("Name", devotee.name);
+    put("City", devotee.city);
+    put("District", devotee.district);
+    put("Address", devotee.address);
+    put("Mobile Number", devotee.normalizedPhone);
+  }
+
+  const row = sheet?.byPhone.get(phone);
+  if (row) {
+    for (const [header, value] of Object.entries(row)) put(header, value);
+    // "Name" also works for the sheet's name column (e.g. "మీ పేరు").
+    put("Name", valueByHeader(row, sheet.settings.nameColumn));
   }
   return values;
 };

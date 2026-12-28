@@ -2,8 +2,8 @@
 const Devotee = require("../models/Devotee");
 const normalizePhone = require("../utils/normalizePhone");
 const master = require("../utils/masterSheet");
-const { getChosenFields } = require("../utils/registrationFields");
-const { storageKey, sameHeader } = require("../utils/headers");
+const { registrationFieldList } = require("../utils/registrationFields");
+const { storageKey } = require("../utils/headers");
 
 // Find an existing devotee using their phone number
 const lookupDevotee = async (req, res) => {
@@ -118,24 +118,10 @@ const registerDevotee = async (req, res) => {
     let { name, city, district, address } = req.body;
     const masterData = {};
 
-    if (sheet && details) {
-      for (const header of sheet.headers) {
-        if (sameHeader(header, sheet.settings.phoneColumn)) continue;
-        const value = String(master.valueByHeader(details, header) ?? "")
-          .trim()
-          .slice(0, 1000);
-        if (value) masterData[storageKey(header)] = value;
-      }
-      name = master.valueByHeader(details, sheet.settings.nameColumn);
-      city = master.valueByHeader(details, "City") || city;
-      district = master.valueByHeader(details, "District") || district;
-      address = master.valueByHeader(details, "Address") || address;
-      masterData[storageKey(sheet.settings.phoneColumn)] = normalizedPhone;
-    } else if (details) {
-      // Columns chosen from the imported master data.
-      const chosen = await getChosenFields();
+    const fields = details ? await registrationFieldList(sheet) : null;
+    if (fields) {
       const profile = { name, city, district, address };
-      for (const field of chosen) {
+      for (const field of fields) {
         const value = String(master.valueByHeader(details, field.header) ?? "")
           .trim()
           .slice(0, 1000);
@@ -159,9 +145,7 @@ const registerDevotee = async (req, res) => {
     if (!name) {
       return res.status(400).json({
         success: false,
-        message: sheet && details
-          ? `${sheet.settings.nameColumn} is required`
-          : "Name is required"
+        message: "Name is required"
       });
     }
 

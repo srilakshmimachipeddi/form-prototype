@@ -105,8 +105,14 @@ const saveMasterSheetSettings = async (req, res) => {
 // Admin: columns new devotees can be asked for, and the current choice.
 const getRegistrationFields = async (req, res) => {
   try {
+    let sheet = null;
+    try {
+      sheet = await master.getMasterSheet();
+    } catch {
+      // Without the sheet, list the database columns only.
+    }
     const [available, chosen, settings] = await Promise.all([
-      registration.availableColumns(),
+      registration.availableColumns(sheet),
       registration.getChosenFields(),
       master.getSettings()
     ]);
