@@ -4,6 +4,8 @@ const FormResponse = require("../models/FormResponse");
 const Devotee = require("../models/Devotee");
 const normalizePhone = require("../utils/normalizePhone");
 const sheets = require("../utils/googleSheets");
+const master = require("../utils/masterSheet");
+const { storageKey } = require("../utils/headers");
 
 const DEFAULT_PHONE_COLUMN = "Mobile Number";
 
@@ -338,13 +340,30 @@ const getPublicForm = async (req, res) => {
       });
     }
 
+    // New devotees register with the master sheet's columns.
+    let registration = null;
+    try {
+      const sheet = await master.getMasterSheet();
+      if (sheet) registration = { fields: master.registrationFields(sheet) };
+    } catch (error) {
+      console.error("Master sheet unavailable:", error.message);
+    }
+
     return res.status(200).json({
       success: true,
       data: {
         formId: form.formId,
         title: form.title,
         description: form.description,
-        fields: form.fields
+        fields: form.fields.map(field => ({
+          fieldId: field.fieldId,
+          label: field.label,
+          type: field.type,
+          required: field.required,
+          placeholder: field.placeholder,
+          options: field.options
+        })),
+        registration
       }
     });
   } catch (error) {
@@ -610,6 +629,121 @@ const checkPhoneRegistration = async (req, res) => {
   }
 };
 
+// Public: Who is this mobile number? Answers one of:
+//   already – registered for this form already (responses or form sheet)
+//   found   – a known devotee; `prefill` holds answers from their details
+//   new     – unknown; they register first
+const identifyDevotee = async (req, res) => {
+  try {
+    const phone = normalizePhone(req.body.phone);
+
+    if (phone.length < 10 || phone.length > 15) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid phone number"
+      });
+    }
+
+    const form = await DynamicForm.findOne({
+      formId: req.params.formId,
+      status: "published"
+    });
+
+    if (!form) {
+      return res.status(404).json({
+        success: false,
+        message: "Published form not found"
+      });
+    }
+
+    const already = () => res.status(200).json({
+      success: true,
+      status: "already",
+      phone,
+      message: alreadyRegisteredMessage(phone)
+    });
+
+    const devotees = await Devotee.find({ normalizedPhone: phone, isActive: true });
+    if (devotees.length) {
+      const existing = await FormResponse.exists({
+        formId: form.formId,
+        devoteeId: { $in: devotees.map(item => item.devoteeId) }
+      });
+      if (existing) return already();
+    }
+
+    if (form.googleSheetUrl) {
+      try {
+        const formSheet = await sheets.openSheet(form.googleSheetUrl);
+        if (sheets.phonesInSheet(formSheet, form.sheetPhoneColumn).has(phone)) {
+          return already();
+        }
+      } catch (error) {
+        console.error("Sheet check failed for", form.formId, "-", error.message);
+      }
+    }
+
+    let sheet = null;
+    try {
+      sheet = await master.getMasterSheet();
+    } catch (error) {
+      console.error("Master sheet unavailable:", error.message);
+    }
+
+    let devotee = devotees[0] || null;
+    const row = sheet?.byPhone.get(phone);
+
+    // In the master sheet but not in the database yet: add them, so their
+    // responses are linked to one devotee.
+    if (!devotee && row) {
+      const masterData = {};
+      for (const [header, value] of Object.entries(row)) {
+        if (value) masterData[storageKey(header)] = value;
+      }
+      devotee = await Devotee.findOneAndUpdate(
+        { normalizedPhone: phone },
+        {
+          $setOnInsert: {
+            name: master.valueByHeader(row, sheet.settings.nameColumn) || "Devotee",
+            phone: master.valueByHeader(row, sheet.settings.phoneColumn) || phone,
+            normalizedPhone: phone,
+            city: master.valueByHeader(row, "City") || "",
+            district: master.valueByHeader(row, "District") || "",
+            masterData
+          }
+        },
+        { upsert: true, new: true }
+      );
+    }
+
+    if (!devotee) {
+      return res.status(200).json({ success: true, status: "new", phone });
+    }
+
+    const values = master.knownValues(sheet, devotee, phone);
+    const headers = sheet ? sheet.headers : Object.keys(values);
+
+    return res.status(200).json({
+      success: true,
+      status: "found",
+      phone,
+      devotee: {
+        devoteeId: devotee.devoteeId,
+        name: devotee.name,
+        city: devotee.city || "",
+        district: devotee.district || ""
+      },
+      prefill: master.prefillAnswers(form, headers, values)
+    });
+  } catch (error) {
+    console.error("identify failed:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to check this mobile number"
+    });
+  }
+};
+
 // Admin: Is Google Sheets set up, and which email must sheets be shared with?
 const getGoogleSheetsStatus = (req, res) => {
   res.status(200).json({
@@ -742,6 +876,7 @@ module.exports = {
   submitFormResponse,
   getFormResponses,
   checkPhoneRegistration,
+  identifyDevotee,
   getGoogleSheetsStatus,
   checkGoogleSheet,
   syncResponsesToSheet

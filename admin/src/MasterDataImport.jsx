@@ -7,6 +7,7 @@ import {
   CheckCircle2
 } from "lucide-react";
 import { API } from "./api";
+import MasterSheetSettings from "./MasterSheetSettings";
 
 export default function MasterDataImport() {
   const [file, setFile] = useState(null);
@@ -126,6 +127,8 @@ export default function MasterDataImport() {
           prototype database.
         </p>
       </div>
+
+      <MasterSheetSettings />
 
       <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="flex items-center gap-3">

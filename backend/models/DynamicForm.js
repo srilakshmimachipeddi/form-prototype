@@ -37,6 +37,12 @@ const fieldSchema = new mongoose.Schema(
     options: {
       type: [String],
       default: []
+    },
+    // Master sheet column that fills this question for a known devotee:
+    // "" = the column with the same name as the question, "__none__" = none.
+    masterColumn: {
+      type: String,
+      default: ""
     }
   },
   { _id: false }

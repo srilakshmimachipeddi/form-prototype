@@ -1,6 +1,8 @@
 
 const Devotee = require("../models/Devotee");
 const normalizePhone = require("../utils/normalizePhone");
+const master = require("../utils/masterSheet");
+const { storageKey, sameHeader } = require("../utils/headers");
 
 // Find an existing devotee using their phone number
 const lookupDevotee = async (req, res) => {
@@ -87,17 +89,12 @@ const lookupDevoteePublic = async (req, res) => {
 };
 
 // Register a new devotee
+// Public: register a new devotee. With a master sheet set up, the form
+// sends `details`: an answer for each master sheet column.
 const registerDevotee = async (req, res) => {
   try {
-    const { name, phone, city, district, address } = req.body;
+    const { phone } = req.body;
     const normalizedPhone = normalizePhone(phone);
-
-    if (!name || !name.trim()) {
-      return res.status(400).json({
-        success: false,
-        message: "Name is required"
-      });
-    }
 
     if (normalizedPhone.length < 10 || normalizedPhone.length > 15) {
       return res.status(400).json({
@@ -106,23 +103,63 @@ const registerDevotee = async (req, res) => {
       });
     }
 
+    let sheet = null;
+    try {
+      sheet = await master.getMasterSheet();
+    } catch (error) {
+      console.error("Master sheet unavailable:", error.message);
+    }
+
+    const details = req.body.details && typeof req.body.details === "object"
+      ? req.body.details
+      : null;
+
+    let { name, city, district, address } = req.body;
+    const masterData = {};
+
+    if (sheet && details) {
+      for (const header of sheet.headers) {
+        if (sameHeader(header, sheet.settings.phoneColumn)) continue;
+        const value = String(master.valueByHeader(details, header) ?? "")
+          .trim()
+          .slice(0, 1000);
+        if (value) masterData[storageKey(header)] = value;
+      }
+      name = master.valueByHeader(details, sheet.settings.nameColumn);
+      city = master.valueByHeader(details, "City") || city;
+      district = master.valueByHeader(details, "District") || district;
+      address = master.valueByHeader(details, "Address") || address;
+      masterData[storageKey(sheet.settings.phoneColumn)] = normalizedPhone;
+    }
+
+    name = String(name || "").trim();
+    if (!name) {
+      return res.status(400).json({
+        success: false,
+        message: sheet && details
+          ? `${sheet.settings.nameColumn} is required`
+          : "Name is required"
+      });
+    }
+
     const existing = await Devotee.findOne({ normalizedPhone });
 
-    if (existing) {
+    if (existing || sheet?.byPhone.has(normalizedPhone)) {
       return res.status(409).json({
         success: false,
-        message: "A devotee with this phone number already exists",
-        devoteeId: existing.devoteeId
+        message: "This mobile number is already registered",
+        devoteeId: existing?.devoteeId
       });
     }
 
     const devotee = await Devotee.create({
-      name: name.trim(),
+      name,
       phone: String(phone).trim(),
       normalizedPhone,
-      city,
-      district,
-      address
+      city: String(city || "").trim(),
+      district: String(district || "").trim(),
+      address: String(address || "").trim(),
+      masterData
     });
 
     return res.status(201).json({

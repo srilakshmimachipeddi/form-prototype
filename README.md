@@ -69,7 +69,25 @@ Open the address Vite prints. The dashboard expects the backend at `http://local
 Links only work for other people once the app is hosted online. On `localhost` they open only on your own computer.
 If the backend is hosted somewhere else, set `VITE_API_URL` (for example in `admin/.env`) to its `/api` address.
 
-## Google Sheets (optional)
+## Master sheet (Google Sheet of all devotees)
+
+One Google Sheet can serve as the master list of devotees for every form. No Google key is needed.
+
+1. In Google Sheets, click **Share → General access → Anyone with the link** (Viewer). Anyone who has the link can see the sheet, so share the link only with the admin team.
+2. In the dashboard, go to **Master Data Import → Google master sheet**. Paste the link, click **Check sheet**, choose the **Mobile number** and **Name** columns, and click **Save**.
+
+How forms use it:
+
+- **Known devotee:** the number is in the master sheet, or already in the website. Questions that match a master-sheet column are filled in automatically, and the devotee answers only the new questions. In the form builder, each question has a **Fill from master sheet** choice:
+  - **Automatic:** uses the column with the same name as the question.
+  - **A specific column:** uses the column you pick.
+  - **Don't fill:** the devotee always answers it.
+- **New devotee:** they see "We couldn't find your mobile number … Register here", with one box per master-sheet column. After registering, they go back to the mobile-number step. When they continue, their details are filled in.
+- **Already submitted this form:** "The registration is already done for mobile number …".
+
+New registrations are saved in the website's database. They are not added to the Google Sheet, which is read-only without a key. Changes made in the sheet show up within a minute.
+
+## Saving responses to a Google Sheet (optional, needs a Google key)
 
 A form can be linked to a Google Sheet. Then:
 

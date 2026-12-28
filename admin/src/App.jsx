@@ -33,6 +33,7 @@ function App() {
   const [sheetCheck, setSheetCheck] = useState(null);
   const [googleStatus, setGoogleStatus] = useState(null);
   const [syncing, setSyncing] = useState(false);
+  const [masterHeaders, setMasterHeaders] = useState([]);
 
   const [searchPhone, setSearchPhone] = useState("");
   const [devotee, setDevotee] = useState(null);
@@ -43,7 +44,8 @@ function App() {
     type: "text",
     required: false,
     placeholder: "",
-    options: []
+    options: [],
+    masterColumn: ""
   });
 
   const loadForms = async () => {
@@ -63,6 +65,9 @@ function App() {
     axios.get(`${API}/forms/admin/google-sheets`)
       .then(result => setGoogleStatus(result.data))
       .catch(() => setGoogleStatus(null));
+    axios.get(`${API}/master-sheet`)
+      .then(result => setMasterHeaders(result.data.sheet?.headers || []))
+      .catch(() => setMasterHeaders([]));
   }, []);
 
   const startNewForm = () => {
@@ -252,7 +257,8 @@ const createForm = async (event) => {
     setFields(
       form.fields.map(field => ({
         ...field,
-        options: field.options || []
+        options: field.options || [],
+        masterColumn: field.masterColumn || ""
       }))
     );
 
@@ -526,10 +532,12 @@ const createForm = async (event) => {
                       placeholder="Explain the purpose of this form..." />
                   </section>
 
+                  {/* Writing responses to a sheet needs the Google key. */}
+                  {(googleStatus?.configured || googleSheetUrl) && (
                   <section className="content-card">
                     <div className="section-heading">
                       <div>
-                        <h2>Google Sheet (optional)</h2>
+                        <h2>Save responses to a Google Sheet (optional)</h2>
                         <p>
                           Every response is added to this sheet. A mobile number
                           that is already in the sheet is told the registration
@@ -618,6 +626,7 @@ const createForm = async (event) => {
                       </div>
                     )}
                   </section>
+                  )}
 
                   <section className="content-card">
                     <div className="section-heading">
@@ -676,6 +685,28 @@ const createForm = async (event) => {
                               placeholder={"Option 1\nOption 2\nOption 3"} />
                           </div>
                         )}
+
+                        {masterHeaders.length > 0 && (() => {
+                          const sameName = masterHeaders.find(header =>
+                            header.trim().toLowerCase() === field.label.trim().toLowerCase());
+                          return (
+                            <div>
+                              <label className="form-label">Fill from master sheet</label>
+                              <select className="text-input" value={field.masterColumn || ""}
+                                onChange={e => updateField(index, "masterColumn", e.target.value)}>
+                                <option value="">
+                                  {sameName
+                                    ? `Automatic: “${sameName}” column`
+                                    : "Automatic: no column with this name"}
+                                </option>
+                                {masterHeaders.map(header => (
+                                  <option key={header} value={header}>“{header}” column</option>
+                                ))}
+                                <option value="__none__">Don’t fill (devotee answers)</option>
+                              </select>
+                            </div>
+                          );
+                        })()}
 
                         <label className="required-toggle">
                           <input type="checkbox" checked={field.required}

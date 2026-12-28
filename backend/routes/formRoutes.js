@@ -13,6 +13,7 @@ const {
   submitFormResponse,
   getFormResponses,
   checkPhoneRegistration,
+  identifyDevotee,
   getGoogleSheetsStatus,
   checkGoogleSheet,
   syncResponsesToSheet
@@ -35,6 +36,7 @@ router.get("/published", getPublishedForms);
 router.get("/:formId/public", getPublicForm);
 router.get("/:formId/submission", getSubmissionStatus);
 router.get("/:formId/check-phone", checkPhoneRegistration);
+router.post("/:formId/identify", identifyDevotee);
 router.post("/:formId/submit", submitFormResponse);
 
 module.exports = router;

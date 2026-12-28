@@ -11,9 +11,10 @@ import {
 } from "lucide-react";
 import { API } from "./api";
 
-// Steps: loading → (unavailable) | phone → (register) → fill → done
-//        and "already" when this mobile number is already registered
-//        (in this form's responses or in its linked Google Sheet).
+// Steps: loading → (unavailable) | phone → fill → done
+//   phone → register → phone again (now known) → fill, for a new devotee
+//   "already" when this mobile number has already registered for the form.
+// A known devotee's answers are filled in from the master data.
 
 const digitsOnly = (value) => String(value || "").replace(/\D/g, "");
 
@@ -42,7 +43,12 @@ export default function PublicForm({ formId }) {
     address: ""
   });
 
+  // New devotee's answers to the master sheet columns: { header: value }
+  const [details, setDetails] = useState({});
+  const [notice, setNotice] = useState("");
+
   const [answers, setAnswers] = useState({});
+  const [prefilled, setPrefilled] = useState({});
   const [fieldErrors, setFieldErrors] = useState({});
   const [registeredPhone, setRegisteredPhone] = useState("");
 
@@ -71,8 +77,12 @@ export default function PublicForm({ formId }) {
     loadForm();
   }, [formId]);
 
-  const continueAs = (person) => {
+  const continueAs = (person, prefill = {}) => {
     setDevotee(person);
+    setAnswers(prefill);
+    setPrefilled(prefill);
+    setFieldErrors({});
+    setNotice("");
     setStep("fill");
   };
 
@@ -80,6 +90,24 @@ export default function PublicForm({ formId }) {
     setRegisteredPhone(number);
     setStep("already");
     window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  // For a backend that has no /identify yet.
+  const findDevoteeOldWay = async (digits) => {
+    const check = await axios
+      .get(`${API}/forms/${formId}/check-phone`, { params: { phone: digits } })
+      .catch(() => null);
+    if (check?.data?.registered) return showAlreadyRegistered(check.data.phone);
+
+    try {
+      const result = await axios.get(`${API}/devotees/lookup`, {
+        params: { phone: digits }
+      });
+      continueAs(result.data.data);
+    } catch (err) {
+      if (err.response?.status !== 404) throw err;
+      setStep("register");
+    }
   };
 
   const findDevotee = async (event) => {
@@ -94,64 +122,86 @@ export default function PublicForm({ formId }) {
 
     setBusy(true);
     try {
-      // Already registered for this form (here or in its Google Sheet)?
-      // If this check fails, carry on: submitting checks again.
-      const check = await axios
-        .get(`${API}/forms/${formId}/check-phone`, { params: { phone: digits } })
-        .catch(() => null);
-      if (check?.data?.registered) {
-        showAlreadyRegistered(check.data.phone);
-        return;
+      let result;
+      try {
+        result = await axios.post(`${API}/forms/${formId}/identify`, {
+          phone: digits
+        });
+      } catch (err) {
+        if (err.response?.status === 404 && typeof err.response.data !== "object") {
+          await findDevoteeOldWay(digits);
+          return;
+        }
+        throw err;
       }
 
-      const result = await axios.get(`${API}/devotees/lookup`, {
-        params: { phone: digits }
-      });
-      continueAs(result.data.data);
-    } catch (err) {
-      if (err.response?.status === 404) {
-        setStep("register");
+      const { status } = result.data;
+      if (status === "already") {
+        showAlreadyRegistered(result.data.phone);
+      } else if (status === "found") {
+        continueAs(result.data.devotee, result.data.prefill || {});
       } else {
-        setError(
-          err.response?.data?.message ||
-            "Something went wrong. Please try again."
-        );
+        setNotice("");
+        setStep("register");
       }
+    } catch (err) {
+      setError(
+        err.response?.data?.message ||
+          "Something went wrong. Please try again."
+      );
     } finally {
       setBusy(false);
     }
+  };
+
+  const masterFields = form?.registration?.fields || null;
+
+  // After registering, the devotee goes back to the mobile number step;
+  // continuing from there fills the form with what they just entered.
+  const backToPhoneAfterRegistering = () => {
+    setDetails({});
+    setRegistration({ name: "", city: "", district: "", address: "" });
+    setNotice(
+      `Registration done for ${digitsOnly(phone)}. Tap Continue to fill the form.`
+    );
+    setStep("phone");
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const register = async (event) => {
     event.preventDefault();
     setError("");
 
-    if (!registration.name.trim()) {
-      setError("Please enter your name.");
-      return;
+    let body;
+    if (masterFields) {
+      const missing = masterFields.find(
+        (field) => field.required && !String(details[field.header] || "").trim()
+      );
+      if (missing) {
+        setError(`Please enter ${missing.header}.`);
+        return;
+      }
+      body = { phone: digitsOnly(phone), details };
+    } else {
+      if (!registration.name.trim()) {
+        setError("Please enter your name.");
+        return;
+      }
+      body = {
+        ...registration,
+        name: registration.name.trim(),
+        phone: digitsOnly(phone)
+      };
     }
 
     setBusy(true);
     try {
-      const result = await axios.post(`${API}/devotees/register`, {
-        ...registration,
-        name: registration.name.trim(),
-        phone: digitsOnly(phone)
-      });
-      continueAs({
-        ...result.data.data,
-        city: registration.city.trim(),
-        district: registration.district.trim()
-      });
+      await axios.post(`${API}/devotees/register`, body);
+      backToPhoneAfterRegistering();
     } catch (err) {
-      // Someone registered this number a moment ago: carry on as them.
-      if (err.response?.status === 409 && err.response.data.devoteeId) {
-        continueAs({
-          devoteeId: err.response.data.devoteeId,
-          name: registration.name.trim(),
-          city: registration.city.trim(),
-          district: registration.district.trim()
-        });
+      // Registered a moment ago (e.g. in another tab): carry on the same way.
+      if (err.response?.status === 409) {
+        backToPhoneAfterRegistering();
       } else {
         setError(
           err.response?.data?.message ||
@@ -242,6 +292,9 @@ export default function PublicForm({ formId }) {
     setDevotee(null);
     setRegisteredPhone("");
     setPhone("");
+    setNotice("");
+    setDetails({});
+    setPrefilled({});
     setAnswers({});
     setFieldErrors({});
     setError("");
@@ -327,6 +380,12 @@ export default function PublicForm({ formId }) {
                     placeholder="e.g. 98765 43210"
                     className={inputClass(false) + " mt-4 text-lg"}
                   />
+                  {notice && (
+                    <p className="mt-3 flex items-start gap-1.5 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">
+                      <CheckCircle2 size={16} className="mt-0.5 shrink-0" />
+                      {notice}
+                    </p>
+                  )}
                   <ErrorText message={error} />
                   <PrimaryButton busy={busy}>
                     Continue <ArrowRight size={18} />
@@ -345,8 +404,8 @@ export default function PublicForm({ formId }) {
                     </h2>
                   </div>
                   <p className="mt-1 text-sm text-slate-500">
-                    We couldn't find {digitsOnly(phone)}. Tell us a little
-                    about yourself.{" "}
+                    We couldn't find your mobile number {digitsOnly(phone)}.
+                    Register here.{" "}
                     <button
                       type="button"
                       onClick={startOver}
@@ -356,53 +415,80 @@ export default function PublicForm({ formId }) {
                     </button>
                   </p>
 
-                  <Label text="Full name" required />
-                  <input
-                    autoFocus
-                    autoComplete="name"
-                    value={registration.name}
-                    onChange={(event) =>
-                      setRegistration({ ...registration, name: event.target.value })
-                    }
-                    className={inputClass(false)}
-                  />
-
-                  <div className="grid gap-x-4 sm:grid-cols-2">
-                    <div>
-                      <Label text="City" />
+                  {masterFields ? (
+                    <>
+                      <Label text="Mobile number" />
                       <input
-                        value={registration.city}
+                        value={digitsOnly(phone)}
+                        readOnly
+                        className={inputClass(false) + " bg-slate-50 text-slate-500"}
+                      />
+                      {masterFields.map((field, index) => (
+                        <div key={field.header}>
+                          <Label text={field.header} required={field.required} />
+                          <input
+                            autoFocus={index === 0}
+                            value={details[field.header] || ""}
+                            onChange={(event) => {
+                              setDetails({ ...details, [field.header]: event.target.value });
+                              setError("");
+                            }}
+                            className={inputClass(false)}
+                          />
+                        </div>
+                      ))}
+                    </>
+                  ) : (
+                    <>
+                      <Label text="Full name" required />
+                      <input
+                        autoFocus
+                        autoComplete="name"
+                        value={registration.name}
                         onChange={(event) =>
-                          setRegistration({ ...registration, city: event.target.value })
+                          setRegistration({ ...registration, name: event.target.value })
                         }
                         className={inputClass(false)}
                       />
-                    </div>
-                    <div>
-                      <Label text="District" />
-                      <input
-                        value={registration.district}
+
+                      <div className="grid gap-x-4 sm:grid-cols-2">
+                        <div>
+                          <Label text="City" />
+                          <input
+                            value={registration.city}
+                            onChange={(event) =>
+                              setRegistration({ ...registration, city: event.target.value })
+                            }
+                            className={inputClass(false)}
+                          />
+                        </div>
+                        <div>
+                          <Label text="District" />
+                          <input
+                            value={registration.district}
+                            onChange={(event) =>
+                              setRegistration({ ...registration, district: event.target.value })
+                            }
+                            className={inputClass(false)}
+                          />
+                        </div>
+                      </div>
+
+                      <Label text="Address" />
+                      <textarea
+                        rows={2}
+                        value={registration.address}
                         onChange={(event) =>
-                          setRegistration({ ...registration, district: event.target.value })
+                          setRegistration({ ...registration, address: event.target.value })
                         }
                         className={inputClass(false)}
                       />
-                    </div>
-                  </div>
-
-                  <Label text="Address" />
-                  <textarea
-                    rows={2}
-                    value={registration.address}
-                    onChange={(event) =>
-                      setRegistration({ ...registration, address: event.target.value })
-                    }
-                    className={inputClass(false)}
-                  />
+                    </>
+                  )}
 
                   <ErrorText message={error} />
                   <PrimaryButton busy={busy}>
-                    Register and continue <ArrowRight size={18} />
+                    Register <ArrowRight size={18} />
                   </PrimaryButton>
                 </form>
               </Card>
@@ -422,6 +508,7 @@ export default function PublicForm({ formId }) {
                       field={field}
                       number={index + 1}
                       value={answers[field.fieldId]}
+                      prefilled={field.fieldId in prefilled}
                       error={fieldErrors[field.fieldId]}
                       onChange={(value) => setAnswer(field.fieldId, value)}
                       onToggle={(option) => toggleOption(field.fieldId, option)}
@@ -479,9 +566,14 @@ export default function PublicForm({ formId }) {
   );
 }
 
-function Question({ field, number, value, error, onChange, onToggle }) {
+function Question({ field, number, value, prefilled, error, onChange, onToggle }) {
   const hasOptions = isChoiceWithOptions(field);
   const invalid = Boolean(error);
+  const filledNote = prefilled && (
+    <p className="mt-2 text-xs text-green-700">
+      Filled from your saved details. You can change it.
+    </p>
+  );
 
   // Single tick box (checkbox with no options): the label is the question.
   if (field.type === "checkbox" && !hasOptions) {
@@ -499,6 +591,7 @@ function Question({ field, number, value, error, onChange, onToggle }) {
             {field.required && <span className="text-red-600"> *</span>}
           </span>
         </label>
+        {filledNote}
         <ErrorText message={error} />
       </>
     );
@@ -584,6 +677,7 @@ function Question({ field, number, value, error, onChange, onToggle }) {
           </div>
         )}
       </div>
+      {filledNote}
       <ErrorText message={error} />
     </>
   );

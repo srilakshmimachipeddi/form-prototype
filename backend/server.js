@@ -5,6 +5,7 @@ require("dotenv").config();
 const importRoutes = require("./routes/importRoutes");
 const devoteeRoutes = require("./routes/devoteeRoutes");
 const formRoutes = require("./routes/formRoutes");
+const masterSheetRoutes = require("./routes/masterSheetRoutes");
 const connectDB = require("./config/db");
 
 const { login, requireAdmin } = require("./middleware/adminAuth");
@@ -25,6 +26,7 @@ app.get("/api/admin/session", requireAdmin, (req, res) => {
 app.use("/api/import", importRoutes);
 app.use("/api/devotees", devoteeRoutes);
 app.use("/api/forms", formRoutes);
+app.use("/api/master-sheet", masterSheetRoutes);
 app.get("/", (req, res) => {
   res.json({
     success: true,

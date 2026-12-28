@@ -2,6 +2,7 @@
 const { parse } = require("csv-parse/sync");
 const Devotee = require("../models/Devotee");
 const normalizePhone = require("../utils/normalizePhone");
+const { storageKey } = require("../utils/headers");
 
 const readCsv = (buffer) => {
   return parse(buffer, {
@@ -36,15 +37,6 @@ const parseMapping = (raw) => {
     return null;
   }
 };
-
-// MongoDB field names may not contain "." or start with "$". Keep the
-// header readable: collapse line breaks/spaces and use a look-alike dot.
-const storageKey = (header) =>
-  String(header)
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/\./g, "․")
-    .replace(/^\$/, "＄") || "column";
 
 // Work out what would happen to every row, without writing anything.
 const analyzeRows = async (rows, mapping) => {

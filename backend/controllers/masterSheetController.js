@@ -1,0 +1,95 @@
+const master = require("../utils/masterSheet");
+const { sameHeader } = require("../utils/headers");
+
+const errorResponse = (res, error, fallback) => {
+  if (error instanceof master.MasterSheetError || error.status) {
+    return res.status(error.status || 400).json({
+      success: false,
+      message: error.message
+    });
+  }
+  console.error(fallback, error);
+  return res.status(500).json({ success: false, message: fallback });
+};
+
+const summary = (sheet) => ({
+  headers: sheet.headers,
+  rows: sheet.rows.length,
+  numbers: sheet.byPhone.size
+});
+
+// Admin: current master sheet and what it contains.
+const getMasterSheetSettings = async (req, res) => {
+  try {
+    const settings = await master.getSettings();
+    if (!settings.url) {
+      return res.status(200).json({ success: true, settings, sheet: null });
+    }
+
+    try {
+      const sheet = await master.getMasterSheet();
+      return res.status(200).json({ success: true, settings, sheet: summary(sheet) });
+    } catch (error) {
+      return res.status(200).json({
+        success: true,
+        settings,
+        sheet: null,
+        error: error.message
+      });
+    }
+  } catch (error) {
+    return errorResponse(res, error, "Unable to load the master sheet settings");
+  }
+};
+
+// Admin: open a sheet link and list its columns (before saving).
+const checkMasterSheet = async (req, res) => {
+  try {
+    const sheet = await master.loadSheet(String(req.body.url || "").trim(), "");
+    return res.status(200).json({ success: true, sheet: summary(sheet) });
+  } catch (error) {
+    return errorResponse(res, error, "Unable to check the sheet");
+  }
+};
+
+// Admin: save (or clear, with an empty link) the master sheet.
+const saveMasterSheetSettings = async (req, res) => {
+  try {
+    const url = String(req.body.url || "").trim();
+    const phoneColumn = String(req.body.phoneColumn || "").trim();
+    const nameColumn = String(req.body.nameColumn || "").trim();
+
+    if (!url) {
+      await master.saveSettings({ url: "", phoneColumn: "", nameColumn: "" });
+      return res.status(200).json({ success: true, sheet: null });
+    }
+
+    if (!phoneColumn || !nameColumn) {
+      return res.status(400).json({
+        success: false,
+        message: "Choose the mobile number column and the name column"
+      });
+    }
+
+    const sheet = await master.loadSheet(url, phoneColumn);
+    for (const column of [phoneColumn, nameColumn]) {
+      if (!sheet.headers.some((header) => sameHeader(header, column))) {
+        return res.status(400).json({
+          success: false,
+          message: `The sheet has no "${column}" column`
+        });
+      }
+    }
+
+    await master.saveSettings({ url, phoneColumn, nameColumn });
+    return res.status(200).json({ success: true, sheet: summary(sheet) });
+  } catch (error) {
+    return errorResponse(res, error, "Unable to save the master sheet");
+  }
+};
+
+module.exports = {
+  getMasterSheetSettings,
+  checkMasterSheet,
+  saveMasterSheetSettings
+};
