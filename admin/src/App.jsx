@@ -65,8 +65,15 @@ function App() {
     axios.get(`${API}/forms/admin/google-sheets`)
       .then(result => setGoogleStatus(result.data))
       .catch(() => setGoogleStatus(null));
+    // Columns a question can be filled from: the Google master sheet's,
+    // else those of the imported master data.
     axios.get(`${API}/master-sheet`)
-      .then(result => setMasterHeaders(result.data.sheet?.headers || []))
+      .then(async result => {
+        if (result.data.sheet?.headers?.length) return result.data.sheet.headers;
+        const columns = await axios.get(`${API}/master-sheet/registration-fields`);
+        return columns.data.available.map(column => column.header);
+      })
+      .then(headers => setMasterHeaders(headers))
       .catch(() => setMasterHeaders([]));
   }, []);
 
@@ -691,7 +698,7 @@ const createForm = async (event) => {
                             header.trim().toLowerCase() === field.label.trim().toLowerCase());
                           return (
                             <div>
-                              <label className="form-label">Fill from master sheet</label>
+                              <label className="form-label">Fill from master data</label>
                               <select className="text-input" value={field.masterColumn || ""}
                                 onChange={e => updateField(index, "masterColumn", e.target.value)}>
                                 <option value="">

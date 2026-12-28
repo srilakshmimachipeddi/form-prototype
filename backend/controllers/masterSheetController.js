@@ -1,4 +1,5 @@
 const master = require("../utils/masterSheet");
+const registration = require("../utils/registrationFields");
 const { sameHeader } = require("../utils/headers");
 
 const errorResponse = (res, error, fallback) => {
@@ -88,7 +89,41 @@ const saveMasterSheetSettings = async (req, res) => {
   }
 };
 
+// Admin: columns new devotees can be asked for, and the current choice.
+const getRegistrationFields = async (req, res) => {
+  try {
+    const [available, chosen, settings] = await Promise.all([
+      registration.availableColumns(),
+      registration.getChosenFields(),
+      master.getSettings()
+    ]);
+    return res.status(200).json({
+      success: true,
+      available,
+      chosen,
+      usingSheet: Boolean(settings.url)
+    });
+  } catch (error) {
+    return errorResponse(res, error, "Unable to load the registration columns");
+  }
+};
+
+// Admin: save which columns new devotees fill in.
+const saveRegistrationFields = async (req, res) => {
+  try {
+    if (!Array.isArray(req.body.fields)) {
+      return res.status(400).json({ success: false, message: "fields must be a list" });
+    }
+    const chosen = await registration.saveChosenFields(req.body.fields);
+    return res.status(200).json({ success: true, chosen });
+  } catch (error) {
+    return errorResponse(res, error, "Unable to save the registration columns");
+  }
+};
+
 module.exports = {
+  getRegistrationFields,
+  saveRegistrationFields,
   getMasterSheetSettings,
   checkMasterSheet,
   saveMasterSheetSettings

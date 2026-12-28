@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { API } from "./api";
 import MasterSheetSettings from "./MasterSheetSettings";
+import RegistrationFieldsSettings from "./RegistrationFieldsSettings";
 
 export default function MasterDataImport() {
   const [file, setFile] = useState(null);
@@ -129,6 +130,8 @@ export default function MasterDataImport() {
       </div>
 
       <MasterSheetSettings />
+
+      <RegistrationFieldsSettings />
 
       <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="flex items-center gap-3">

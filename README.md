@@ -87,6 +87,12 @@ How forms use it:
 
 New registrations are saved in the website's database. They are not added to the Google Sheet, which is read-only without a key. Changes made in the sheet show up within a minute.
 
+## New devotee registration (columns from imported master data)
+
+Without a Google master sheet, go to **Master Data Import → New devotee registration** and tick the columns a new devotee should fill in when their mobile number isn't found. Name is always asked, and you can mark any ticked column as **Required**. The mobile number comes from what they typed.
+
+What a devotee enters here also fills matching questions in every form. The same goes for the columns of devotees imported from the CSV. If nothing is ticked, new devotees get the short registration (name, city, district, address). When a Google master sheet is set, its columns are used instead.
+
 ## Saving responses to a Google Sheet (optional, needs a Google key)
 
 A form can be linked to a Google Sheet. Then:

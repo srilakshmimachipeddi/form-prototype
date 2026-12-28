@@ -2,6 +2,7 @@
 const Devotee = require("../models/Devotee");
 const normalizePhone = require("../utils/normalizePhone");
 const master = require("../utils/masterSheet");
+const { getChosenFields } = require("../utils/registrationFields");
 const { storageKey, sameHeader } = require("../utils/headers");
 
 // Find an existing devotee using their phone number
@@ -130,6 +131,28 @@ const registerDevotee = async (req, res) => {
       district = master.valueByHeader(details, "District") || district;
       address = master.valueByHeader(details, "Address") || address;
       masterData[storageKey(sheet.settings.phoneColumn)] = normalizedPhone;
+    } else if (details) {
+      // Columns chosen from the imported master data.
+      const chosen = await getChosenFields();
+      const profile = { name, city, district, address };
+      for (const field of chosen) {
+        const value = String(master.valueByHeader(details, field.header) ?? "")
+          .trim()
+          .slice(0, 1000);
+        if (field.required && !value) {
+          return res.status(400).json({
+            success: false,
+            message: `${field.header} is required`
+          });
+        }
+        if (!value) continue;
+        if (field.core) {
+          profile[field.core] = value;
+        } else {
+          masterData[storageKey(field.header)] = value;
+        }
+      }
+      ({ name, city, district, address } = profile);
     }
 
     name = String(name || "").trim();

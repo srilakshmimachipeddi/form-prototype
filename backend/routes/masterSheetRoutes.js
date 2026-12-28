@@ -1,5 +1,7 @@
 const express = require("express");
 const {
+  getRegistrationFields,
+  saveRegistrationFields,
   getMasterSheetSettings,
   checkMasterSheet,
   saveMasterSheetSettings
@@ -12,5 +14,7 @@ const router = express.Router();
 router.get("/", requireAdmin, getMasterSheetSettings);
 router.post("/check", requireAdmin, checkMasterSheet);
 router.put("/", requireAdmin, saveMasterSheetSettings);
+router.get("/registration-fields", requireAdmin, getRegistrationFields);
+router.put("/registration-fields", requireAdmin, saveRegistrationFields);
 
 module.exports = router;

@@ -5,6 +5,7 @@ const Devotee = require("../models/Devotee");
 const normalizePhone = require("../utils/normalizePhone");
 const sheets = require("../utils/googleSheets");
 const master = require("../utils/masterSheet");
+const { publicRegistration } = require("../utils/registrationFields");
 const { storageKey } = require("../utils/headers");
 
 const DEFAULT_PHONE_COLUMN = "Mobile Number";
@@ -340,14 +341,15 @@ const getPublicForm = async (req, res) => {
       });
     }
 
-    // New devotees register with the master sheet's columns.
-    let registration = null;
+    // New devotees register with the master sheet's columns, or with the
+    // master data columns chosen on the Master Data page.
+    let sheet = null;
     try {
-      const sheet = await master.getMasterSheet();
-      if (sheet) registration = { fields: master.registrationFields(sheet) };
+      sheet = await master.getMasterSheet();
     } catch (error) {
       console.error("Master sheet unavailable:", error.message);
     }
+    const registration = await publicRegistration(sheet);
 
     return res.status(200).json({
       success: true,
