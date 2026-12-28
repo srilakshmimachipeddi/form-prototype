@@ -15,9 +15,8 @@ import "./index.css";
 function App() {
   const [page, setPage] = useState("dashboard");
   const [forms, setForms] = useState([]);
-  const [responses, setResponses] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [selectedForm, setSelectedForm] = useState(null);
+  const [syncingForm, setSyncingForm] = useState("");
   const [mobileMenu, setMobileMenu] = useState(false);
   // Desktop: the sidebar can shrink to icons only. Remembered on this device.
   const [collapsed, setCollapsed] = useState(
@@ -41,7 +40,6 @@ function App() {
   const [googleSheetUrl, setGoogleSheetUrl] = useState("");
   const [sheetPhoneColumn, setSheetPhoneColumn] = useState("Mobile Number");
   const [googleStatus, setGoogleStatus] = useState(null);
-  const [syncing, setSyncing] = useState(false);
   const [masterHeaders, setMasterHeaders] = useState([]);
   const [masterConnected, setMasterConnected] = useState(false);
 
@@ -101,22 +99,20 @@ function App() {
 
 
 
-  const syncToSheet = async () => {
-    setSyncing(true);
+  const syncToSheet = async (form) => {
+    setSyncingForm(form.formId);
     try {
-      const result = await axios.post(
-        `${API}/forms/${selectedForm.formId}/sheet-sync`
-      );
+      const result = await axios.post(`${API}/forms/${form.formId}/sheet-sync`);
       const { sent, skipped } = result.data;
       notify(
         `Sent ${sent} response${sent === 1 ? "" : "s"} to the Google Sheet` +
         (skipped ? ` (${skipped} already there).` : ".")
       );
-      await viewResponses(selectedForm);
+      await loadForms();
     } catch (error) {
       notify(error.response?.data?.message || "Could not send to the sheet.");
     } finally {
-      setSyncing(false);
+      setSyncingForm("");
     }
   };
 
@@ -197,9 +193,6 @@ const createForm = async (event) => {
       await axios.patch(`${API}/forms/${form.formId}/status`, { status });
       notify(`Form ${status} successfully.`);
       await loadForms();
-      if (selectedForm?.formId === form.formId) {
-        setSelectedForm({ ...form, status });
-      }
     } catch (error) {
       notify(error.response?.data?.message || "Could not update form.");
     }
@@ -217,19 +210,12 @@ const createForm = async (event) => {
     }
   };
 
-  const viewResponses = async (form) => {
-    try {
-      setLoading(true);
-      const result = await axios.get(
-        `${API}/forms/${form.formId}/responses`
-      );
-      setResponses(result.data.data || []);
-      setSelectedForm(form);
+  // Answers live in Google Sheets: open the form's tab, or explain why not.
+  const viewResponses = (form) => {
+    if (sheetLink(form)) {
+      window.open(sheetLink(form), "_blank", "noopener");
+    } else {
       setPage("submissions");
-    } catch (error) {
-      notify("Could not load submissions.");
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -328,6 +314,14 @@ const createForm = async (event) => {
           <button className="mobile-close" onClick={() => setMobileMenu(false)}>
             <X size={19} />
           </button>
+          <button
+            className="icon-button collapse-button"
+            onClick={toggleSidebar}
+            title={collapsed ? "Show the menu" : "Hide the menu"}
+            aria-label={collapsed ? "Show the menu" : "Hide the menu"}
+          >
+            {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+          </button>
         </div>
 
         <div className="nav-caption">WORKSPACE</div>
@@ -381,14 +375,6 @@ const createForm = async (event) => {
         <header className="topbar">
           <button className="menu-button" onClick={() => setMobileMenu(true)} aria-label="Open menu">
             <Menu size={22} />
-          </button>
-          <button
-            className="icon-button collapse-button"
-            onClick={toggleSidebar}
-            title={collapsed ? "Show the menu" : "Hide the menu"}
-            aria-label={collapsed ? "Show the menu" : "Hide the menu"}
-          >
-            {collapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
           </button>
           <div className="breadcrumb">
             <span>Workspace</span>
@@ -703,67 +689,66 @@ const createForm = async (event) => {
                   <p className="eyebrow">RESPONSES</p>
                   <h1>Form Submissions</h1>
                   <p className="subheading">
-                    {selectedForm ? `Responses for ${selectedForm.title}` : "Select a form to view its responses."}
+                    Answers are kept in Google Sheets: each form has its own tab in the master sheet.
                   </p>
                 </div>
-                <button className="secondary-button" onClick={() => setPage("forms")}>
-                  View forms
-                </button>
+                <button className="secondary-button" onClick={loadForms}>Refresh</button>
               </div>
-              {selectedForm?.googleSheetUrl && (() => {
-                const notInSheet = responses.filter(
-                  response => response.sheetSync?.status !== "sent"
-                ).length;
-                return (
-                  <section className="content-card mb-4 flex flex-wrap items-center gap-3 text-sm">
-                    <Sheet className="text-green-600" size={20} />
-                    <a className="inline-flex items-center gap-1 font-medium text-[#2457a7] underline"
-                      href={selectedForm.googleSheetUrl} target="_blank" rel="noreferrer">
-                      Open Google Sheet <ExternalLink size={14} />
-                    </a>
-                    <span className="text-slate-600">
-                      {notInSheet === 0
-                        ? "All responses are in the sheet."
-                        : `${notInSheet} response${notInSheet === 1 ? " is" : "s are"} not in the sheet yet.`}
-                    </span>
-                    {notInSheet > 0 && (
-                      <button className="secondary-button" disabled={syncing} onClick={syncToSheet}>
-                        {syncing ? "Sending…" : "Send to sheet"}
-                      </button>
-                    )}
-                  </section>
-                );
-              })()}
               <section className="content-card">
-                {selectedForm ? (
-                  responses.length === 0 ? (
-                    <EmptyState message="No submissions received for this form yet." />
-                  ) : (
-                    <div className="response-list">
-                      {responses.map(response => (
-                        <article className="response-card" key={response.responseId}>
-                          <div className="response-heading">
-                            <strong>{response.responseId}</strong>
-                            <span>{new Date(response.createdAt).toLocaleString()}</span>
-                          </div>
-                          <p className="helper-text">Devotee ID: {response.devoteeId}</p>
-                          {selectedForm.googleSheetUrl && response.sheetSync?.status === "failed" && (
-                            <p className="mt-1 text-sm text-red-600">
-                              Not in the Google Sheet{response.sheetSync.error ? `: ${response.sheetSync.error}` : ""}
-                            </p>
-                          )}
-                          {Object.entries(response.responses || {}).map(([key, value]) => (
-                            <div className="response-answer" key={key}>
-                              <span>{key}</span>
-                              <strong>{Array.isArray(value) ? value.join(", ") : String(value)}</strong>
-                            </div>
-                          ))}
-                        </article>
-                      ))}
-                    </div>
-                  )
+                {forms.length === 0 ? (
+                  <EmptyState message="No forms yet." />
                 ) : (
-                  <EmptyState message="Open Dynamic Forms and select View Responses." />
+                  <div className="table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Form</th>
+                          <th>Status</th>
+                          <th>Answers</th>
+                          <th>Google Sheet</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {forms.map(form => (
+                          <tr key={form.formId}>
+                            <td><strong>{form.title}</strong></td>
+                            <td>
+                              <span className={`status-badge ${form.status}`}>{form.status}</span>
+                            </td>
+                            <td><strong className="text-slate-800">{form.responseCount || 0}</strong></td>
+                            <td>
+                              {sheetLink(form) ? (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <a className="small-action publish-action"
+                                    href={sheetLink(form)} target="_blank" rel="noreferrer">
+                                    <Sheet size={14} /> Open responses <ExternalLink size={12} />
+                                  </a>
+                                  {form.notInSheet > 0 && (
+                                    <>
+                                      <span className="text-xs text-amber-700">
+                                        {form.notInSheet} not in the sheet yet
+                                      </span>
+                                      <button className="small-action view-action"
+                                        disabled={syncingForm === form.formId}
+                                        onClick={() => syncToSheet(form)}>
+                                        {syncingForm === form.formId ? "Sending…" : "Send now"}
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-xs text-slate-500">
+                                  {form.status === "draft"
+                                    ? "A tab is made when you publish."
+                                    : "No tab yet. It is made once the Google key and master sheet are set up."}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </section>
             </>
@@ -857,6 +842,11 @@ const createForm = async (event) => {
   );
 }
 
+// The form's Google Sheet tab, once it has one.
+function sheetLink(form) {
+  return form.googleSheetUrl?.startsWith("https://") ? form.googleSheetUrl : "";
+}
+
 function FormTable({ forms, onPublish, onResponses, onEdit, onCopyLink }) {
   if (!forms.length) {
     return <EmptyState message="No forms created yet. Create your first dynamic form." />;
@@ -880,8 +870,8 @@ function FormTable({ forms, onPublish, onResponses, onEdit, onCopyLink }) {
               <td>
                 <strong>{form.title}</strong>
                 <small>{form.formId}</small>
-                {form.googleSheetUrl && (
-                  <small className="inline-flex items-center gap-1 text-green-700">
+                {sheetLink(form) && (
+                  <small className="!flex items-center gap-1 text-green-700">
                     <Sheet size={12} /> Google Sheet linked
                   </small>
                 )}
@@ -929,8 +919,10 @@ function FormTable({ forms, onPublish, onResponses, onEdit, onCopyLink }) {
                     </button>
                   )}
                   <button className="small-action view-action"
+                    title={sheetLink(form) ? "Open this form's tab in Google Sheets" : undefined}
                     onClick={() => onResponses(form)}>
-                    <Eye size={14} /> Responses
+                    <Sheet size={14} /> Responses
+                    {sheetLink(form) && <ExternalLink size={12} />}
                   </button>
                 </div>
               </td>

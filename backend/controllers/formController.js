@@ -116,11 +116,29 @@ const createForm = async (req, res) => {
 // Admin: Get all forms
 const getAllForms = async (req, res) => {
   try {
-    const forms = await DynamicForm.find().sort({ createdAt: -1 });
+    const forms = await DynamicForm.find().sort({ createdAt: -1 }).lean();
+
+    // How many answers each form has, and how many aren't in its sheet yet.
+    const counts = await FormResponse.aggregate([
+      {
+        $group: {
+          _id: "$formId",
+          responseCount: { $sum: 1 },
+          notInSheet: {
+            $sum: { $cond: [{ $eq: ["$sheetSync.status", "sent"] }, 0, 1] }
+          }
+        }
+      }
+    ]);
+    const byForm = new Map(counts.map((item) => [item._id, item]));
 
     return res.status(200).json({
       success: true,
-      data: forms
+      data: forms.map((form) => ({
+        ...form,
+        responseCount: byForm.get(form.formId)?.responseCount || 0,
+        notInSheet: byForm.get(form.formId)?.notInSheet || 0
+      }))
     });
   } catch (error) {
     return res.status(500).json({
