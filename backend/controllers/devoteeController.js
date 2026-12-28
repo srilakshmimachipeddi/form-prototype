@@ -3,6 +3,7 @@ const Devotee = require("../models/Devotee");
 const normalizePhone = require("../utils/normalizePhone");
 const master = require("../utils/masterSheet");
 const { registrationFieldList } = require("../utils/registrationFields");
+const { copyNewRegistration } = require("../utils/registrationCopies");
 const { storageKey } = require("../utils/headers");
 
 // Find an existing devotee using their phone number
@@ -166,8 +167,12 @@ const registerDevotee = async (req, res) => {
       city: String(city || "").trim(),
       district: String(district || "").trim(),
       address: String(address || "").trim(),
-      masterData
+      masterData,
+      source: "website"
     });
+
+    // Add them to the master spreadsheet's "New Registrations" tab.
+    await copyNewRegistration(devotee);
 
     return res.status(201).json({
       success: true,

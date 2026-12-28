@@ -34,6 +34,8 @@ function App() {
   const [googleStatus, setGoogleStatus] = useState(null);
   const [syncing, setSyncing] = useState(false);
   const [masterHeaders, setMasterHeaders] = useState([]);
+  const [masterConnected, setMasterConnected] = useState(false);
+  const [creatingTab, setCreatingTab] = useState(false);
 
   const [searchPhone, setSearchPhone] = useState("");
   const [devotee, setDevotee] = useState(null);
@@ -69,6 +71,7 @@ function App() {
     // else those of the imported master data.
     axios.get(`${API}/master-sheet`)
       .then(async result => {
+        setMasterConnected(Boolean(result.data.settings?.url));
         if (result.data.sheet?.headers?.length) return result.data.sheet.headers;
         const columns = await axios.get(`${API}/master-sheet/registration-fields`);
         return columns.data.available.map(column => column.header);
@@ -101,6 +104,25 @@ function App() {
       setSheetCheck({
         error: error.response?.data?.message || "Could not check the sheet."
       });
+    }
+  };
+
+  // A new tab for this form's responses in the master spreadsheet.
+  const createResponsesTab = async () => {
+    setCreatingTab(true);
+    try {
+      const result = await axios.post(`${API}/forms/admin/create-sheet-tab`, {
+        title: title || "Untitled form"
+      });
+      setGoogleSheetUrl(result.data.data.url);
+      setSheetPhoneColumn("Mobile Number");
+      setSheetCheck({ created: result.data.data });
+    } catch (error) {
+      setSheetCheck({
+        error: error.response?.data?.message || "Could not create the tab."
+      });
+    } finally {
+      setCreatingTab(false);
     }
   };
 
@@ -546,9 +568,9 @@ const createForm = async (event) => {
                       <div>
                         <h2>Save responses to a Google Sheet (optional)</h2>
                         <p>
-                          Every response is added to this sheet. A mobile number
-                          that is already in the sheet is told the registration
-                          is already done.
+                          Every response is added as a row, like Google Forms'
+                          linked sheet. Use a new tab in the master sheet, or
+                          paste the link of a separate Google Sheet.
                         </p>
                       </div>
                       <Sheet className="text-green-600" size={22} />
@@ -584,10 +606,35 @@ const createForm = async (event) => {
                       </p>
                     )}
 
-                    <label className="form-label">Google Sheet link</label>
+                    {googleStatus?.configured && masterConnected && !googleSheetUrl && (
+                      <button type="button" className="primary-button mb-2"
+                        disabled={creatingTab} onClick={createResponsesTab}>
+                        <Sheet size={17} />
+                        {creatingTab ? "Creating…" : "Create a responses tab in the master sheet"}
+                      </button>
+                    )}
+
+                    {sheetCheck?.created && (
+                      <p className="mb-2 rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">
+                        Created the tab “{sheetCheck.created.title}”.{" "}
+                        <a className="underline" href={sheetCheck.created.url}
+                          target="_blank" rel="noreferrer">Open it</a>. Save the form
+                        to start adding responses there.
+                      </p>
+                    )}
+
+                    <label className="form-label">
+                      Google Sheet link {googleStatus?.configured && masterConnected ? "(or paste a separate sheet)" : ""}
+                    </label>
                     <input className="text-input" value={googleSheetUrl}
                       onChange={e => { setGoogleSheetUrl(e.target.value); setSheetCheck(null); }}
                       placeholder="https://docs.google.com/spreadsheets/d/..." />
+                    {googleSheetUrl.startsWith("https://docs.google.com/") && (
+                      <a className="mt-1 inline-flex items-center gap-1 text-sm text-[#2457a7] underline"
+                        href={googleSheetUrl} target="_blank" rel="noreferrer">
+                        Open this sheet <ExternalLink size={13} />
+                      </a>
+                    )}
 
                     <label className="form-label">Mobile number column (in the sheet)</label>
                     <input className="text-input" list="sheet-headers"

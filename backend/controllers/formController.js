@@ -755,6 +755,37 @@ const getGoogleSheetsStatus = (req, res) => {
   });
 };
 
+// Admin: Make a new tab for a form's responses in the master spreadsheet
+// and return its link (like Google Forms' "Link to Sheets").
+const createResponsesTab = async (req, res) => {
+  try {
+    const settings = await master.getSettings();
+    const parsed = sheets.parseSheetUrl(settings.url);
+    if (!parsed) {
+      return res.status(400).json({
+        success: false,
+        message: "Connect the Google master sheet first (Master Data page)"
+      });
+    }
+    if (!sheets.isConfigured()) {
+      return res.status(400).json({
+        success: false,
+        message: "The Google key is not set up on the server"
+      });
+    }
+
+    const title = String(req.body.title || "").trim() || "Form";
+    const tab = await sheets.createUniqueTab(parsed.spreadsheetId, `Form - ${title}`);
+    return res.status(201).json({ success: true, data: tab });
+  } catch (error) {
+    if (error instanceof sheets.SheetError) return sheetErrorResponse(res, error);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to create the responses tab"
+    });
+  }
+};
+
 // Admin: Test a sheet link before saving the form.
 const checkGoogleSheet = async (req, res) => {
   try {
@@ -879,6 +910,7 @@ module.exports = {
   getFormResponses,
   checkPhoneRegistration,
   identifyDevotee,
+  createResponsesTab,
   getGoogleSheetsStatus,
   checkGoogleSheet,
   syncResponsesToSheet

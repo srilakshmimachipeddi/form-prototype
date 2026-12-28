@@ -14,6 +14,7 @@ const {
   getFormResponses,
   checkPhoneRegistration,
   identifyDevotee,
+  createResponsesTab,
   getGoogleSheetsStatus,
   checkGoogleSheet,
   syncResponsesToSheet
@@ -29,6 +30,7 @@ router.patch("/:formId/status", requireAdmin, updateFormStatus);
 router.get("/:formId/responses", requireAdmin, getFormResponses);
 router.get("/admin/google-sheets", requireAdmin, getGoogleSheetsStatus);
 router.post("/admin/check-sheet", requireAdmin, checkGoogleSheet);
+router.post("/admin/create-sheet-tab", requireAdmin, createResponsesTab);
 router.post("/:formId/sheet-sync", requireAdmin, syncResponsesToSheet);
 
 // Public website routes

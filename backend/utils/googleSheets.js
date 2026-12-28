@@ -224,6 +224,56 @@ const resolveTab = async (spreadsheetId, gid) => {
   return value;
 };
 
+// Link to one tab of a spreadsheet.
+const tabUrl = (spreadsheetId, gid) =>
+  `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit#gid=${gid}`;
+
+// Tab names may not contain [ ] * ? : / \ and are at most 100 characters.
+const cleanTabTitle = (title) =>
+  String(title || "")
+    .replace(/[[\]*?:/\\]/g, "-")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 90) || "Sheet";
+
+const listTabs = async (spreadsheetId) => {
+  const data = await sheetsRequest(
+    `${spreadsheetId}?fields=sheets.properties(sheetId,title)`
+  );
+  return (data.sheets || []).map((sheet) => sheet.properties);
+};
+
+const addTab = async (spreadsheetId, title) => {
+  const data = await sheetsRequest(`${spreadsheetId}:batchUpdate`, {
+    method: "POST",
+    body: JSON.stringify({ requests: [{ addSheet: { properties: { title } } }] })
+  });
+  return data.replies?.[0]?.addSheet?.properties?.sheetId;
+};
+
+// The tab with this name (created if missing). Returns { gid, url, title }.
+const ensureTab = async (spreadsheetId, title) => {
+  const clean = cleanTabTitle(title);
+  const tabs = await listTabs(spreadsheetId);
+  const found = tabs.find(
+    (tab) => tab.title.trim().toLowerCase() === clean.toLowerCase()
+  );
+  const gid = found ? found.sheetId : await addTab(spreadsheetId, clean);
+  return { gid, title: found ? found.title : clean, url: tabUrl(spreadsheetId, gid) };
+};
+
+// A new tab whose name is not taken yet: "Name", "Name (2)", …
+const createUniqueTab = async (spreadsheetId, title) => {
+  const clean = cleanTabTitle(title);
+  const taken = new Set(
+    (await listTabs(spreadsheetId)).map((tab) => tab.title.trim().toLowerCase())
+  );
+  let name = clean;
+  for (let n = 2; taken.has(name.toLowerCase()); n += 1) name = `${clean} (${n})`;
+  const gid = await addTab(spreadsheetId, name);
+  return { gid, title: name, url: tabUrl(spreadsheetId, gid) };
+};
+
 const sameHeader = (a, b) =>
   String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
 
@@ -342,5 +392,8 @@ module.exports = {
   openSheet,
   describeSheet,
   phonesInSheet,
-  appendRecords
+  appendRecords,
+  tabUrl,
+  ensureTab,
+  createUniqueTab
 };

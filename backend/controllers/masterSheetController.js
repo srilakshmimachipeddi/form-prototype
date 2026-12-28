@@ -1,6 +1,19 @@
 const master = require("../utils/masterSheet");
 const registration = require("../utils/registrationFields");
 const googleSheets = require("../utils/googleSheets");
+const copies = require("../utils/registrationCopies");
+
+// Where new registrations are copied, and how many are not there yet.
+const registrationsStatus = async () => {
+  if (!googleSheets.isConfigured()) return null;
+  const pending = await copies.pendingRegistrations().countDocuments();
+  try {
+    const tab = await copies.registrationsTab();
+    return tab ? { tabUrl: tab.url, tabTitle: tab.title, pending } : null;
+  } catch (error) {
+    return { pending, error: error.message };
+  }
+};
 
 // How the sheet is read: privately with the Google key, or by public link.
 const access = () => ({
@@ -40,6 +53,7 @@ const getMasterSheetSettings = async (req, res) => {
         success: true,
         settings,
         sheet: summary(sheet),
+        registrations: await registrationsStatus(),
         ...access()
       });
     } catch (error) {
@@ -140,7 +154,19 @@ const saveRegistrationFields = async (req, res) => {
   }
 };
 
+// Admin: copy registrations that are not in the sheet yet.
+const syncRegistrations = async (req, res) => {
+  try {
+    const pending = await copies.pendingRegistrations();
+    const sent = await copies.copyRegistrations(pending);
+    return res.status(200).json({ success: true, sent, checked: pending.length });
+  } catch (error) {
+    return errorResponse(res, error, "Unable to copy the registrations");
+  }
+};
+
 module.exports = {
+  syncRegistrations,
   getRegistrationFields,
   saveRegistrationFields,
   getMasterSheetSettings,

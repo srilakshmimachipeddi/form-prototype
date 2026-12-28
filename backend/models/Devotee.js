@@ -55,6 +55,19 @@ const devoteeSchema = new mongoose.Schema(
     isActive: {
       type: Boolean,
       default: true
+    },
+
+    // "website" for devotees who registered on a form.
+    source: {
+      type: String,
+      default: ""
+    },
+
+    // Copy in the master spreadsheet's "New Registrations" tab:
+    // "none", "sent" or "failed".
+    sheetSync: {
+      status: { type: String, default: "none" },
+      error: { type: String, default: "" }
     }
   },
   {

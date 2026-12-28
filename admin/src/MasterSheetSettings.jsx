@@ -15,8 +15,11 @@ export default function MasterSheetSettings() {
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [access, setAccess] = useState({ privateAccess: false });
+  const [registrations, setRegistrations] = useState(null);
+  const [copying, setCopying] = useState(false);
 
   const show = (data) => {
+    setRegistrations(data.registrations || null);
     setAccess({
       privateAccess: Boolean(data.privateAccess),
       serviceAccountEmail: data.serviceAccountEmail
@@ -72,6 +75,22 @@ export default function MasterSheetSettings() {
     }
   };
 
+  const copyPending = async () => {
+    setCopying(true);
+    try {
+      await axios.post(`${API}/master-sheet/registrations/sync`);
+      const result = await axios.get(`${API}/master-sheet`);
+      show(result.data);
+    } catch (err) {
+      setRegistrations((current) => ({
+        ...current,
+        error: err.response?.data?.message || "Could not copy."
+      }));
+    } finally {
+      setCopying(false);
+    }
+  };
+
   const changed =
     !saved ||
     url !== saved.url ||
@@ -113,7 +132,8 @@ export default function MasterSheetSettings() {
             <strong>Private access is on.</strong> In Google Sheets click{" "}
             <strong>Share</strong> and add{" "}
             <strong className="break-all">{access.serviceAccountEmail}</strong>{" "}
-            as a <strong>Viewer</strong>. Keep General access set to{" "}
+            as an <strong>Editor</strong>, so new registrations and form
+            answers can be added. Keep General access set to{" "}
             <strong>Restricted</strong>.
           </p>
           <p className="mt-1">
@@ -225,10 +245,42 @@ export default function MasterSheetSettings() {
         )}
       </div>
 
+      {saved?.url && registrations && (
+        <div className="mt-4 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700">
+          <p className="font-medium text-slate-900">New registrations</p>
+          {registrations.tabUrl ? (
+            <p className="mt-1">
+              Devotees who register on a form are added to the{" "}
+              <a href={registrations.tabUrl} target="_blank" rel="noreferrer"
+                className="inline-flex items-center gap-1 font-medium text-blue-700 underline">
+                “{registrations.tabTitle}” tab <ExternalLink size={13} />
+              </a>{" "}
+              of this spreadsheet. Check them there, then copy them into the
+              master tab.
+            </p>
+          ) : null}
+          {registrations.error && (
+            <p className="mt-1 flex items-start gap-1.5 text-red-600">
+              <AlertCircle size={16} className="mt-0.5 shrink-0" /> {registrations.error}
+            </p>
+          )}
+          {registrations.pending > 0 && (
+            <p className="mt-2 flex flex-wrap items-center gap-2">
+              {registrations.pending} registration{registrations.pending === 1 ? " is" : "s are"} not
+              in the sheet yet.
+              <button type="button" onClick={copyPending} disabled={copying}
+                className="rounded-lg border border-slate-300 px-3 py-1 text-sm font-medium hover:bg-slate-50 disabled:opacity-50">
+                {copying ? "Copying…" : "Copy now"}
+              </button>
+            </p>
+          )}
+        </div>
+      )}
+
       <p className="mt-4 text-xs text-slate-500">
-        New devotees who register on a form are saved in this website, not
-        added to the Google Sheet. Changes in the sheet show up within a
-        minute.
+        Changes in the master tab show up on the website within a minute.
+        {!access.privateAccess &&
+          " Without the Google key, new registrations stay in this website only."}
       </p>
     </div>
   );

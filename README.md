@@ -87,14 +87,21 @@ How forms use it:
 
 New registrations are saved in the website's database. They are not added to the Google Sheet, which is read-only without a key. Changes made in the sheet show up within a minute.
 
-### Keeping the master sheet private (recommended)
+### Keeping the master sheet private, with registrations and answers in Google Sheets (recommended)
 
-With a public link, anyone who gets the link can see every tab of the sheet. To keep it private, use the Google key instead:
+With a public link, anyone who gets the link can see every tab. With the Google key, the sheet stays private, and the website also *adds* rows to it:
+
+- **New registrations** go to a **"New Registrations"** tab in the same spreadsheet. The columns use the master tab's names, so a checked row can be copied into the master tab as it is.
+- **Form answers** go to a tab per form. In the form builder, click **Create a responses tab in the master sheet** (it works like Google Forms' "Link to Sheets"), or paste the link of a separate Google Sheet instead.
+
+The website only adds rows. It never changes or deletes anything already in the sheet. Everything is also kept in the website's own database, which handles one response per person and stays fast.
+
+Setup:
 
 1. Create the service account key: follow steps 1–4 of "One-time setup" under "Saving responses to a Google Sheet" below.
-2. On Render, open hkv-backend → **Environment**, and add `GOOGLE_SERVICE_ACCOUNT_JSON` with the key file's contents. Then click **Manual Deploy**.
-3. In Google Sheets, click **Share** and add the service account's email (shown on the Master Data page) as a **Viewer**. Set **General access** back to **Restricted**.
-4. Open the master data tab, and copy the link from the address bar. It ends in `#gid=…`. Paste it on the Master Data page, click **Check sheet**, and save. Only that tab is read; the other tabs never are.
+2. On Render, open hkv-backend → **Environment** (or go straight to `https://dashboard.render.com/web/<service-id>/env`), and add `GOOGLE_SERVICE_ACCOUNT_JSON` with the key file's contents. Then click **Manual Deploy**.
+3. In Google Sheets, click **Share** and add the service account's email (shown on the Master Data page) as an **Editor**. Keep **General access** set to **Restricted**.
+4. Open the master data tab, and copy the link from the address bar (it ends in `#gid=…`). Paste it on the Master Data page, click **Check sheet**, choose the columns, and save. Only that tab is read.
 
 ## New devotee registration (columns from imported master data)
 
