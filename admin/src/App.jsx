@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 import axios from "axios";
 import {
   LayoutDashboard, Users, FileText, ClipboardList,
-  Plus, Search, Bell, Menu, X, Eye, Trash2,
+  Plus, Search, Menu, X, Eye, Trash2,
   Send, ChevronRight, CalendarDays, CheckCircle2,
-  Clock, Settings, LogOut, ArrowLeft, Upload, Link2, Sheet,
+  Clock, LogOut, PanelLeftClose, PanelLeftOpen, ArrowLeft, Upload, Link2, Sheet,
   ExternalLink
 } from "lucide-react";
 import { API, clearAdminToken } from "./api";
@@ -19,6 +19,16 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [selectedForm, setSelectedForm] = useState(null);
   const [mobileMenu, setMobileMenu] = useState(false);
+  // Desktop: the sidebar can shrink to icons only. Remembered on this device.
+  const [collapsed, setCollapsed] = useState(
+    () => localStorage.getItem("hkv-sidebar") === "collapsed"
+  );
+  const toggleSidebar = () => {
+    setCollapsed((current) => {
+      localStorage.setItem("hkv-sidebar", current ? "open" : "collapsed");
+      return !current;
+    });
+  };
   const [notice, setNotice] = useState("");
 
   const [title, setTitle] = useState("");
@@ -275,7 +285,7 @@ const createForm = async (event) => {
     { id: "dashboard", label: "Overview", icon: LayoutDashboard },
     { id: "devotees", label: "Devotees", icon: Users },
     { id: "forms", label: "Dynamic Forms", icon: FileText },
-    { id: "import", label: "Master Data Import", icon: Upload },
+    { id: "import", label: "Master Data", icon: Upload },
     { id: "submissions", label: "Submissions", icon: ClipboardList }
   ];
 
@@ -307,7 +317,7 @@ const createForm = async (event) => {
   ];
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${collapsed ? "sidebar-collapsed" : ""}`}>
       <aside className={`sidebar ${mobileMenu ? "sidebar-open" : ""}`}>
         <div className="brand">
           <div className="brand-mark">A</div>
@@ -327,6 +337,7 @@ const createForm = async (event) => {
             return (
               <button
                 key={item.id}
+                title={collapsed ? item.label : undefined}
                 className={`nav-link ${page === item.id ? "active" : ""}`}
                 onClick={() => {
                   setPage(item.id);
@@ -335,18 +346,12 @@ const createForm = async (event) => {
               >
                 <Icon size={19} />
                 <span>{item.label}</span>
-                {page === item.id && <ChevronRight size={16} />}
               </button>
             );
           })}
         </nav>
 
         <div className="sidebar-bottom">
-          <div className="nav-caption">SYSTEM</div>
-          <button className="nav-link" onClick={() => notify("Settings will be added later.")}>
-            <Settings size={19} />
-            <span>Settings</span>
-          </button>
           <div className="admin-profile">
             <div className="avatar">A</div>
             <div>
@@ -356,6 +361,7 @@ const createForm = async (event) => {
           </div>
           <button
             className="nav-link"
+            title={collapsed ? "Log out" : undefined}
             onClick={() => {
               clearAdminToken();
               window.dispatchEvent(new Event("hkv-admin-logout"));
@@ -373,19 +379,21 @@ const createForm = async (event) => {
 
       <main className="main-area">
         <header className="topbar">
-          <button className="menu-button" onClick={() => setMobileMenu(true)}>
+          <button className="menu-button" onClick={() => setMobileMenu(true)} aria-label="Open menu">
             <Menu size={22} />
+          </button>
+          <button
+            className="icon-button collapse-button"
+            onClick={toggleSidebar}
+            title={collapsed ? "Show the menu" : "Hide the menu"}
+            aria-label={collapsed ? "Show the menu" : "Hide the menu"}
+          >
+            {collapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
           </button>
           <div className="breadcrumb">
             <span>Workspace</span>
             <ChevronRight size={15} />
             <strong>{navigation.find(item => item.id === page)?.label || "Create Form"}</strong>
-          </div>
-          <div className="topbar-right">
-            <span className="environment"><span /> Prototype Environment</span>
-            <button className="icon-button" onClick={() => notify("No new notifications.")}>
-              <Bell size={19} />
-            </button>
           </div>
         </header>
 
@@ -760,8 +768,9 @@ const createForm = async (event) => {
               </section>
             </>
           )}
+
+          {page === "import" && <MasterDataImport />}
         </div>
-        {page === "import" && <MasterDataImport />}
       </main>
 
       {showPreview && (

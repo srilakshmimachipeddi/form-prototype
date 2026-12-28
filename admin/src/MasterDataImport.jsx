@@ -115,18 +115,15 @@ export default function MasterDataImport() {
   ];
 
   return (
-    <div className="space-y-6">
-      <div>
-        <p className="text-xs font-bold tracking-widest text-blue-600">
-          DATA MANAGEMENT
-        </p>
-        <h1 className="mt-2 text-2xl font-bold text-slate-900">
-          Master Data Import
-        </h1>
-        <p className="mt-2 text-sm text-slate-500">
-          Upload, preview and import devotee records into the
-          prototype database.
-        </p>
+    <div className="space-y-6 [&>.page-heading]:mb-2">
+      <div className="page-heading">
+        <div>
+          <p className="eyebrow">MASTER DATA</p>
+          <h1>Master Data</h1>
+          <p className="subheading">
+            The Google master sheet, the details new devotees fill in, and CSV import.
+          </p>
+        </div>
       </div>
 
       <MasterSheetSettings />

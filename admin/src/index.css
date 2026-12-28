@@ -40,6 +40,8 @@ button {
   padding: 25px 17px;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+  transition: width .2s ease;
 }
 
 .brand {
@@ -151,16 +153,46 @@ button {
 .main-area {
   margin-left: 252px;
   min-height: 100vh;
+  transition: margin-left .2s ease;
+}
+
+/* Sidebar hidden down to icons (desktop). */
+.sidebar-collapsed .sidebar {
+  width: 76px;
+  padding-left: 14px;
+  padding-right: 14px;
+}
+.sidebar-collapsed .main-area {
+  margin-left: 76px;
+}
+.sidebar-collapsed .brand {
+  padding-left: 4px;
+  padding-right: 0;
+}
+.sidebar-collapsed .brand > div:not(.brand-mark),
+.sidebar-collapsed .nav-caption,
+.sidebar-collapsed .nav-link span,
+.sidebar-collapsed .admin-profile > div:not(.avatar) {
+  display: none;
+}
+.sidebar-collapsed .nav-link {
+  justify-content: center;
+  padding: 12px 0;
+}
+.sidebar-collapsed .admin-profile {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
 }
 
 .topbar {
   height: 69px;
   background: #fff;
   border-bottom: 1px solid #e8ecf3;
-  padding: 0 35px;
+  padding: 0 35px 0 22px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 12px;
 }
 
 .breadcrumb, .topbar-right {
@@ -760,8 +792,33 @@ td small {
     background: rgba(15, 23, 42, .4);
     z-index: 15;
   }
-  .main-area {
+  .main-area,
+  .sidebar-collapsed .main-area {
     margin-left: 0;
+  }
+  .collapse-button {
+    display: none;
+  }
+  /* On phones the menu opens in full, even if hidden on a computer. */
+  .sidebar-collapsed .sidebar {
+    width: 252px;
+    padding: 25px 17px;
+  }
+  .sidebar-collapsed .brand > div:not(.brand-mark),
+  .sidebar-collapsed .nav-caption,
+  .sidebar-collapsed .admin-profile > div:not(.avatar) {
+    display: block;
+  }
+  .sidebar-collapsed .nav-link span {
+    display: inline;
+  }
+  .sidebar-collapsed .nav-link {
+    justify-content: flex-start;
+    padding: 12px 11px;
+  }
+  .sidebar-collapsed .admin-profile {
+    justify-content: flex-start;
+    padding: 20px 5px 0;
   }
   .topbar {
     padding: 0 16px;

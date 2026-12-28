@@ -197,7 +197,7 @@ export default function MasterSheetSettings() {
           type="button"
           onClick={check}
           disabled={!url.trim() || busy}
-          className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          className="shrink-0 whitespace-nowrap rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
         >
           {busy ? "Checking…" : "Check sheet"}
         </button>
