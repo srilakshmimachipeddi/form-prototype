@@ -6,7 +6,6 @@ import { API } from "./api";
 // Pick which master data columns a new devotee fills in when they register.
 export default function RegistrationFieldsSettings() {
   const [available, setAvailable] = useState([]);
-  const [usingSheet, setUsingSheet] = useState(false);
   const [chosen, setChosen] = useState({}); // header -> { required }
   const [savedKey, setSavedKey] = useState("");
   const [filter, setFilter] = useState("");
@@ -22,7 +21,6 @@ export default function RegistrationFieldsSettings() {
       .get(`${API}/master-sheet/registration-fields`)
       .then((result) => {
         setAvailable(result.data.available);
-        setUsingSheet(result.data.usingSheet);
         const map = toMap(result.data.chosen.filter((field) => field.core !== "name"));
         setChosen(map);
         setSavedKey(JSON.stringify(map));
@@ -109,13 +107,6 @@ export default function RegistrationFieldsSettings() {
           </p>
         </div>
       </div>
-
-      {usingSheet && (
-        <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          The Google master sheet is connected. Your ticks apply to it too;
-          if nothing is ticked, new devotees fill in all of its columns.
-        </p>
-      )}
 
       {!loaded ? (
         <p className="mt-4 text-sm text-slate-500">Loading columns…</p>

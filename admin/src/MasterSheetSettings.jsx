@@ -19,16 +19,11 @@ export default function MasterSheetSettings() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [access, setAccess] = useState({ privateAccess: false });
   const [registrations, setRegistrations] = useState(null);
   const [copying, setCopying] = useState(false);
 
   const show = (data) => {
     setRegistrations(data.registrations || null);
-    setAccess({
-      privateAccess: Boolean(data.privateAccess),
-      serviceAccountEmail: data.serviceAccountEmail
-    });
     setSaved(data.settings);
     setUrl(data.settings.url);
     setPhoneColumn(data.settings.phoneColumn);
@@ -142,41 +137,10 @@ export default function MasterSheetSettings() {
         <div>
           <h2 className="font-semibold text-slate-900">Google master sheet</h2>
           <p className="text-sm text-slate-500">
-            One sheet of all devotees, used by every form. A devotee whose
-            mobile number is in it gets their details filled in; a new one
-            registers with the same columns.
+            The sheet of all devotees, used by every form.
           </p>
         </div>
       </div>
-
-      {loaded && access.privateAccess ? (
-        <div className="mt-4 rounded-lg bg-green-50 px-3 py-2 text-sm text-slate-700">
-          <p>
-            <strong>Private access is on.</strong> In Google Sheets click{" "}
-            <strong>Share</strong> and add{" "}
-            <strong className="break-all">{access.serviceAccountEmail}</strong>{" "}
-            as an <strong>Editor</strong>, so new registrations and form
-            answers can be added. Keep General access set to{" "}
-            <strong>Restricted</strong>.
-          </p>
-          <p className="mt-1">
-            Open the master data tab and copy the link from the address bar
-            (it ends in <code>#gid=…</code>). Only that tab is read.
-          </p>
-        </div>
-      ) : loaded ? (
-        <div className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          <p>
-            Without the Google key, the sheet must be shared as{" "}
-            <strong>Anyone with the link</strong> (Viewer). Then anyone who
-            has the link can see <strong>every tab</strong> of it.
-          </p>
-          <p className="mt-1">
-            To keep it private, set up the Google key first (see the README,
-            "Keeping the master sheet private").
-          </p>
-        </div>
-      ) : null}
 
       <label className="mb-1.5 mt-4 block text-sm font-medium text-slate-700">
         Sheet link
@@ -284,39 +248,25 @@ export default function MasterSheetSettings() {
         )}
       </div>
 
-      {saved?.url && registrations && (
-        <div className="mt-4 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700">
-          <p className="font-medium text-slate-900">New registrations and answers</p>
-          <p className="mt-1">
-            Devotees who register on a form are added at the bottom of the
-            master tab, <span className="rounded bg-yellow-100 px-1">highlighted
-            in yellow</span>, with “Website” in the Source column. Remove the
-            colour once you have checked a row. Each published form's answers
-            go to its own tab, named after the form.
-          </p>
+      {saved?.url && (registrations?.pending > 0 || registrations?.error) && (
+        <div className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          {registrations.pending > 0 && (
+            <p className="flex flex-wrap items-center gap-2">
+              {registrations.pending} new registration{registrations.pending === 1 ? " is" : "s are"} not
+              in the sheet yet.
+              <button type="button" onClick={copyPending} disabled={copying}
+                className="rounded-lg border border-amber-300 bg-white px-3 py-1 text-sm font-medium hover:bg-amber-100 disabled:opacity-50">
+                {copying ? "Copying…" : "Copy now"}
+              </button>
+            </p>
+          )}
           {registrations.error && (
             <p className="mt-1 flex items-start gap-1.5 text-red-600">
               <AlertCircle size={16} className="mt-0.5 shrink-0" /> {registrations.error}
             </p>
           )}
-          {registrations.pending > 0 && (
-            <p className="mt-2 flex flex-wrap items-center gap-2">
-              {registrations.pending} registration{registrations.pending === 1 ? " is" : "s are"} not
-              in the sheet yet.
-              <button type="button" onClick={copyPending} disabled={copying}
-                className="rounded-lg border border-slate-300 px-3 py-1 text-sm font-medium hover:bg-slate-50 disabled:opacity-50">
-                {copying ? "Copying…" : "Copy now"}
-              </button>
-            </p>
-          )}
         </div>
       )}
-
-      <p className="mt-4 text-xs text-slate-500">
-        Changes in the master tab show up on the website within a minute.
-        {!access.privateAccess &&
-          " Without the Google key, new registrations stay in this website only."}
-      </p>
     </div>
   );
 }
